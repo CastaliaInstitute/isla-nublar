@@ -466,10 +466,10 @@ function meadowGrass(scene, clearings, clock) {
   scene.add(grass);
 }
 
-function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, daylight = null, rainStrength = {value:0}) {
+function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, daylight = null, rainStrength = {value:0}, sand = {value:null}) {
   const uniforms = { time: { value: 0 }, terrainDepth: { value: terrainDepth },
     terrainSize: { value: terrainSize*footprintScale }, terrainGrid: { value: terrainSegments + 1 },
-    submerged: { value: 0 }, lagoonWaves: {value:0}, rainStrength,
+    submerged: { value: 0 }, lagoonWaves: {value:0}, rainStrength, sand,
     ocean: { value: new THREE.Color('#287884') },
     sky: { value: new THREE.Color('#b4d8d8') }, mist: { value: new THREE.Color('#a8c8cc') },
     skyPhoto:{value:daylight?.lighting??null},skyRotation:{value:daylight?.rotation??0},
@@ -495,7 +495,7 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
     fragmentShader: `
       uniform float time, terrainSize, terrainGrid, submerged, lagoonWaves, rainStrength;
       ${waveHeight}
-      uniform sampler2D terrainDepth, skyPhoto;
+      uniform sampler2D terrainDepth, skyPhoto, sand;
       uniform float skyRotation, usePhoto;
       uniform vec3 ocean, sky, mist, sunDirection;
       varying vec3 world;
@@ -557,6 +557,24 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
         float sun=pow(max(dot(n,normalize(light+v)),0.),112.);
         vec3 bottom=mix(vec3(.022,.119,.145),vec3(.081,.30,.237),shallow*.9);
         bottom=mix(bottom,vec3(.048,.21,.15),(1.-openSea)*.33);
+        if(usePhoto>.5&&onChart>.5&&submerged<.99&&depth<9.){
+          // Trace the first underwater segment to the estimated bed.
+          vec3 transmitted=refract(-v,n,1./1.333);
+          float travel=depth/max(.43,-transmitted.y);
+          vec2 bedPoint=p+transmitted.xz*travel;
+          vec2 bedChart=bedPoint/terrainSize+.5;
+          bedChart=(bedChart*(terrainGrid-1.)+.5)/terrainGrid;
+          float bedHeight=texture2D(terrainDepth,bedChart).r*82.-38.;
+          float revisedDepth=clamp(world.y-bedHeight,0.,depth*1.6+.12);
+          travel=revisedDepth/max(.43,-transmitted.y);
+          bedPoint=p+transmitted.xz*travel;
+          vec3 grains=texture2D(sand,bedPoint*.297).rgb;
+          vec3 absorption=exp(-travel*vec3(.62,.31,.22));
+          vec3 suspendedColor=mix(vec3(.034,.143,.105),vec3(.023,.131,.140),openSea);
+          vec3 bedRadiance=grains*vec3(1.12,1.16,1.09);
+          vec3 transmittedColor=mix(suspendedColor,bedRadiance,absorption);
+          bottom=mix(bottom,transmittedColor,.77*(1.-smoothstep(5.,9.,depth)));
+        }
         vec3 reflectedSky=sky;
         if(usePhoto>.5){
           vec3 reflection=reflect(-v,n);
@@ -1147,7 +1165,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const photographs=continuous?await terrainPhotographs():null;
   const terrainDepth=makeTerrain(island,photographs,continuous?lagoonClock:null,footprintScale,shower?.strength);
   if(flight)volcanoDebris(island,flight,footprintScale,photographs);
-  const waves = water(island, terrainDepth,footprintScale,continuous,daylight,shower?.strength);
+  const waves = water(island, terrainDepth,footprintScale,continuous,daylight,shower?.strength,photographs?.lagoonSand);
   const gate=flight?buildFrontGate(scene,footprintScale,surface):null;
   const forestGaps=flight?[...flight.gaps,[frontGateSite.x+8,frontGateSite.z,38,17]]:[];
   const animateForest = buildReelForest(island,surface,forestGaps);
