@@ -1373,8 +1373,10 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     },
     pick(x,y){
       raycaster.setFromCamera(new THREE.Vector2(x,y),camera);
+      const animal=flight.pick(raycaster);
+      if(!animal)return null;
       const ground=raycaster.intersectObject(island.children.find(child=>child.name==='Island terrain'))[0];
-      return flight.pick(raycaster,ground?.distance??Infinity);
+      return !ground||animal.distance<ground.distance?animal.name:null;
     },
   }:undefined;
   return { render, live, prepare:flight?(time,position)=>flight.prepare(time,landing.position,position,interactive):undefined,

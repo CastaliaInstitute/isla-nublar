@@ -7,6 +7,7 @@ import { habitats } from './island-habitats.js';
 
 const byId=id=>document.getElementById(id);
 const view=byId('view'), drawer=byId('drawer'), list=byId('nearby');
+const animalTip=byId('animal-tip');
 const chapter=byId('chapter'), pause=byId('pause'), pilotButton=byId('pilot');
 const navigation=byId('navigation-screen'), mapFrame=byId('navigation-map');
 const mapToggle=byId('navigation-toggle');
@@ -23,6 +24,7 @@ const habitatFor=name=>habitats.find(habitat=>habitat.taxa.includes(name));
 let live,reel,piloting=false,stopped=false,loading=false,tourTime=21,renderTime=21;
 let yaw=0,pitch=.21,zoom=22,updated=0,lastFrame=0,nearbyKey='',drag;
 let selected;
+let hoverPoint,lastHover=0,hovered;
 let renderScale=1, averageFrame=20, scaleCheck=0;
 
 function resizeView(){
@@ -37,11 +39,50 @@ function closeDrawer(){
   drawer.inert=true;
   list.value='';
 }
+function animalKind(name,habitat){
+  return habitat?.marine?'Marine reptile':flying.has(name)?'Flying dinosaur':'Dinosaur';
+}
+
+function pickAnimal(x,y){
+  const rect=live.canvas.getBoundingClientRect();
+  return live.pick((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2);
+}
+
+function clearHover(){
+  animalTip.hidden=true;
+  hoverPoint=undefined;
+}
+
+function updateHover(now){
+  if(!hoverPoint||now-lastHover<200)return;
+  lastHover=now;
+  const {x,y}=hoverPoint;
+  if(drag||document.elementFromPoint(x,y)!==live.canvas){
+    clearHover();
+    return;
+  }
+  const name=pickAnimal(x,y);
+  animalTip.hidden=!name;
+  if(!name)return;
+  if(name!==hovered){
+    hovered=name;
+    const habitat=habitatFor(name);
+    byId('tip-name').textContent=name;
+    byId('tip-detail').textContent=[animalKind(name,habitat),habitat?.name].filter(Boolean).join(' · ');
+  }
+  const rect=view.getBoundingClientRect();
+  animalTip.style.left=Math.max(6,Math.min(x-rect.left+14,rect.width-animalTip.offsetWidth-6))+'px';
+  const below=y-rect.top+16;
+  animalTip.style.top=Math.max(6,below+animalTip.offsetHeight>rect.height
+    ?y-rect.top-animalTip.offsetHeight-10:below)+'px';
+}
+
 function showAnimal(name){
   const model=models.get(name);
   if(!model)return;
   const habitat=habitatFor(name);
-  const kind=habitat?.marine?'Marine reptile':flying.has(name)?'Flying dinosaur':'Dinosaur';
+  const kind=animalKind(name,habitat);
+  clearHover();
   selected=name;
   byId('animal-kind').textContent=kind;
   byId('animal-name').textContent=name;
@@ -153,6 +194,7 @@ function toggleNavigation(open){
 function goTo(time){
   if(!Number.isFinite(time)||time<0||time>=reel.duration)return;
   setPilot(false);
+  clearHover();
   tourTime=renderTime=time+.08;
   closeDrawer();
   refreshResidents();
@@ -192,6 +234,7 @@ function frame(now){
     renderTime=tourTime;
   }
   live.draw(renderTime,piloting?state:null);
+  updateHover(now);
   if(now-updated>1000){
     updated=now;
     updateNearby();
@@ -265,12 +308,17 @@ function bind(){
   }
   viewport.onpointerdown=event=>{
     if(event.button!==0)return;
+    clearHover();
     viewport.focus({preventScroll:true});
     viewport.setPointerCapture(event.pointerId);
     drag={id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,moved:false};
   };
   viewport.onpointermove=event=>{
-    if(drag?.id!==event.pointerId)return;
+    if(!drag){
+      if(event.pointerType==='mouse')hoverPoint={x:event.clientX,y:event.clientY};
+      return;
+    }
+    if(drag.id!==event.pointerId)return;
     const x=event.clientX-drag.x,y=event.clientY-drag.y;
     if(!drag.moved&&Math.hypot(x,y)<5)return;
     if(!piloting)setPilot(true);
@@ -282,13 +330,13 @@ function bind(){
   viewport.onpointerup=event=>{
     if(drag?.id!==event.pointerId)return;
     if(!drag.moved){
-      const rect=viewport.getBoundingClientRect();
-      const hit=live.pick((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2);
+      const hit=pickAnimal(event.clientX,event.clientY);
       if(hit)showAnimal(hit);
     }
     drag=undefined;
   };
-  viewport.onpointercancel=()=>{drag=undefined;};
+  viewport.onpointerleave=clearHover;
+  viewport.onpointercancel=()=>{drag=undefined;clearHover();};
   viewport.addEventListener('wheel',event=>{
     event.preventDefault();
     if(!piloting)setPilot(true);

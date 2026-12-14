@@ -684,13 +684,13 @@ export function createFlight(scene,waterClock = {value:0}) {
       }
     }
   }
-  function pick(raycaster,maximumDistance){
+  function pick(raycaster){
     const candidates=[];
     for(const {frame} of active.values())if(frame.visible)candidates.push(frame);
-    const hit=raycaster.intersectObjects(candidates,true).find(hit=>hit.distance<maximumDistance);
+    const hit=raycaster.intersectObjects(candidates,true)[0];
     if(!hit)return null;
     for(let node=hit.object;node;node=node.parent){
-      if(candidates.includes(node))return node.name;
+      if(candidates.includes(node))return {name:node.name,distance:hit.distance};
     }
     return null;
   }

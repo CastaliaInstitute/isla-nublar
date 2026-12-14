@@ -17,7 +17,12 @@
     <nav aria-label="Park navigation"><a href="../map/">Park map</a><a href="../">Watch the reel</a></nav>
   </header>
   <section class="tour" aria-label="Interactive 3D park">
-    <div id="view" class="view"></div>
+    <div id="view" class="view">
+      <div id="animal-tip" class="animal-tip" role="tooltip" hidden>
+        <strong id="tip-name"></strong>
+        <span id="tip-detail"></span>
+      </div>
+    </div>
     <div id="loading" class="loading"><p id="status" role="status">Loading Isla Nublar…</p></div>
     <div id="controls" class="toolbar" hidden>
       <div>
