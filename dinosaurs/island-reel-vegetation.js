@@ -153,10 +153,10 @@ function palmFronds(seed) {
   return geometryFromPoints(points,tint);
 }
 
-export function transmitLeafLight(material, transmission) {
+export function transmitLeafLight(material, transmission, rain) {
   const prepare=material.onBeforeCompile.bind(material);
   const cacheKey=material.customProgramCacheKey();
-  material.customProgramCacheKey=()=>cacheKey+':leaf-transmission:'+transmission;
+  material.customProgramCacheKey=()=>cacheKey+':leaf-transmission:'+transmission+':'+Boolean(rain);
   material.onBeforeCompile=shader=>{
     prepare(shader);
     shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',`
@@ -173,36 +173,47 @@ export function transmitLeafLight(material, transmission) {
       #undef RE_Direct
       #define RE_Direct RE_Direct_Leaf
     `);
+    if(rain){
+      shader.uniforms.leafWetness=rain;
+      shader.fragmentShader='uniform float leafWetness;\n'+shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        float wet=leafWetness*(gl_FrontFacing?1.:.55);
+        roughnessFactor=mix(roughnessFactor,min(roughnessFactor,.35),wet);
+        diffuseColor.rgb*=mix(1.,.81,wet);
+      `);
+    }
   };
   return material;
 }
 
-function animatedLeaves(material, clock, strength, isPalm=false) {
+function animatedLeaves(material, clock, strength, isPalm=false, rain) {
   const prepare = material.onBeforeCompile.bind(material);
   const cacheKey = material.customProgramCacheKey();
   material.customProgramCacheKey = () => cacheKey + ':wind:' + strength + ':' + isPalm;
   material.onBeforeCompile = shader => {
     prepare(shader);
     shader.uniforms.windTime=clock;
-    shader.vertexShader = 'uniform float windTime;\n' + shader.vertexShader.replace(
+    shader.uniforms.forestRain=rain??{value:0};
+    shader.vertexShader = 'uniform float windTime, forestRain;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', `#include <begin_vertex>
         vec2 root = instanceMatrix[3].xz;
         float gust = sin(windTime*.93+dot(root,vec2(.037,.047))) * .62
                    + sin(windTime*1.71+dot(root,vec2(.094,-.063))) * .38;
         float compliance = ${isPalm ? 'smoothstep(.86,1.31,transformed.y)' : 'smoothstep(-.75,1.25,transformed.y)'};
-        transformed.x += gust * ${strength.toFixed(3)} * compliance;
-        transformed.z += sin(windTime*1.30+root.x*.077)*${(strength*.54).toFixed(3)}*compliance;
+        float stormGust=forestRain*(.52+.48*sin(windTime*2.25+dot(root,vec2(.065,.038))));
+        transformed.x += (gust*(1.+2.1*stormGust)-stormGust*.87) * ${strength.toFixed(3)} * compliance;
+        transformed.z += sin(windTime*1.30+root.x*.077)*${(strength*.54).toFixed(3)}*compliance*(1.+stormGust);
       `);
   };
   return material;
 }
 
-export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interactive = false) {
+export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interactive = false, rain) {
   const clock = { value: 0 };
   const count=1500;
   const crownMaterial=transmitLeafLight(animatedLeaves(addSurfaceDetail(new THREE.MeshStandardMaterial({
     color:0xffffff, vertexColors:true, side:THREE.DoubleSide, roughness:.76,
-  }),2.2,.46),clock,.075),.54);
+  }),2.2,.46),clock,.075,false,rain),.54,rain);
   const templateCount=6, capacity=count*3/templateCount;
   const templates=Array.from({length:templateCount},(_,kind)=>crownTemplate(kind,interactive));
   const crowns=templates.map(template=>new THREE.InstancedMesh(template.foliage,crownMaterial,capacity));
@@ -283,7 +294,7 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
     addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x84634a,roughness:.89}),2.4,.84),palmCount);
   const frondMaterial = transmitLeafLight(animatedLeaves(new THREE.MeshStandardMaterial({
     vertexColors:true, color:0xffffff, side:THREE.DoubleSide, roughness:.80,
-  }),clock,.047,true),.74);
+  }),clock,.047,true,rain),.74,rain);
   const palmCrowns=[new THREE.InstancedMesh(palmFronds(6),frondMaterial,palmCount),
     new THREE.InstancedMesh(palmFronds(17),frondMaterial,palmCount)];
   const palmIndices=[0,0];
@@ -318,7 +329,7 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
 }
 
 
-export async function buildReelUndergrowth(scene,clock) {
+export async function buildReelUndergrowth(scene,clock,rain) {
   const loader=new GLTFLoader();
   const plants=await Promise.all(['anthurium_botany_01','calathea_orbifolia_01'].map(name=>
     loader.loadAsync(new URL('./reel-materials/'+name+'/'+name+'.gltf',import.meta.url).href)));
@@ -330,8 +341,8 @@ export async function buildReelUndergrowth(scene,clock) {
       if(!node.isMesh)return;
       const material=node.material;
       if(!materials.has(material)){
-        animatedLeaves(material,clock,.037);
-        transmitLeafLight(material,.66);
+        animatedLeaves(material,clock,.037,false,rain);
+        transmitLeafLight(material,.66,rain);
         materials.add(material);
       }
       const box=new THREE.Box3().setFromBufferAttribute(node.geometry.attributes.position);

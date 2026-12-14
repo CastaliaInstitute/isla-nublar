@@ -1137,7 +1137,8 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     optional(photographicDaylight(scene,interactive)),optional(terrainPhotographs(interactive)),
   ]):[null,null];
   if(!daylight)skyEnvironment(scene);
-  scene.add(new THREE.HemisphereLight('#d6e5ff','#8a7957',continuous?.65:1.52));
+  const skyFill=new THREE.HemisphereLight('#d6e5ff','#8a7957',continuous?.65:1.52);
+  scene.add(skyFill);
   const sun = new THREE.DirectionalLight(continuous?'#fff0da':'#ffe0ae',continuous?3.1:2.15);
   sun.position.set(-320,500,270);
   sun.castShadow=true;
@@ -1176,13 +1177,13 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const waves = water(island, terrainDepth,footprintScale,continuous,daylight,shower?.strength,photographs?.lagoonSand);
   const gate=flight?buildFrontGate(scene,footprintScale,surface):null;
   const forestGaps=flight?[...flight.gaps,[frontGateSite.x+8,frontGateSite.z,38,17]]:[];
-  const animateForest = buildReelForest(island,surface,forestGaps,interactive);
+  const animateForest = buildReelForest(island,surface,forestGaps,interactive,shower?.strength);
   buildParkStructures(island);
   groundCover(island);
   if(continuous){
     meadowGrass(island,flight.gaps,lagoonClock);
     lagoonHabitat(island,lagoonClock,footprintScale);
-    const undergrowth=optional(buildReelUndergrowth(island,lagoonClock));
+    const undergrowth=optional(buildReelUndergrowth(island,lagoonClock,shower.strength));
     if(!interactive)await undergrowth;
   }
   const clouds = daylight?[]:cloudField(scene);
@@ -1219,6 +1220,8 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const waterFog = new THREE.FogExp2(continuous?'#2a6a60':'#3a7973',continuous?.029:.048);
   const lensFog=airFog.clone();
   const rainFog=new THREE.Color('#7e9197');
+  const clearSun=new THREE.Color('#fff0da');
+  const rainSun=new THREE.Color('#d5dff0');
   const camera = new THREE.PerspectiveCamera(46,width/height,1,5600);
   const landing=flight?makeGateLanding(gate,flight.follow,flightDuration,footprintScale):null;
   const reelDuration=flightDuration+landingDuration;
@@ -1280,7 +1283,9 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
       lagoon.x,lagoon.z,lagoon.rx,lagoon.rz);
     const wetLens=shoreline<1.12?1-smooth(camera.position.y,lagoon.y-.30,lagoon.y+.12):0;
     const rainfall=shower.pose(time);
-    sun.intensity=THREE.MathUtils.lerp(3.1,1.90,wetLens)*(1-.72*rainfall);
+    sun.intensity=THREE.MathUtils.lerp(3.1,1.90,wetLens)*(1-.87*rainfall);
+    sun.color.copy(clearSun).lerp(rainSun,rainfall);
+    skyFill.intensity=.65+.38*rainfall;
     scene.backgroundIntensity=1.14-.58*rainfall;
     scene.environmentIntensity=.74-.17*rainfall;
     waves.time.value=time;
