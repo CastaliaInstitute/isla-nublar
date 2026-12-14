@@ -1254,7 +1254,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   }
   const chapters = [...flightChapters(),{name:'Saurian Safari front gate',start:flightDuration}];
   const sensorSamples=[[-.28,.19],[0,-.32],[.28,.13]];
-  function renderFlightPose(time,index,focus,pilot) {
+  function renderFlightPose(time,index,focus,pilot,wildlifeTime=time) {
     const approachingGate=time>=flightDuration;
     let submerged;
     if(pilot){
@@ -1295,7 +1295,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     animateForest(time);
     animateSummit(time);
     for(const {sprite,x} of clouds) sprite.position.x=x+time*2.1;
-    flight.pose(time,camera);
+    flight.pose(wildlifeTime,camera);
     animateWake(time,wetLens);
     if(expose&&samples===sensorSamples.length){
       const [x,y]=sensorSamples[index];
@@ -1354,10 +1354,10 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   let liveEffects=true;
   const live=interactive&&flight?{
     canvas:renderer.domElement,
-    draw(time,pilot){
+    draw(time,pilot,wildlifeTime){
       if(liveExposure&&liveEffects){
-        liveExposure(time,0,Infinity,(t,i,focus)=>renderFlightPose(t,i,focus,pilot));
-      }else renderFlightPose(time,0,undefined,pilot);
+        liveExposure(time,0,Infinity,(t,i,focus)=>renderFlightPose(t,i,focus,pilot,wildlifeTime));
+      }else renderFlightPose(time,0,undefined,pilot,wildlifeTime);
     },
     setEffects(enabled){
       liveEffects=enabled;

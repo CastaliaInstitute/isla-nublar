@@ -21,7 +21,7 @@ const flightKeys=new Set(['w','a','s','d','q','e','arrowleft','arrowright','arro
 const forward=new Vector3(), right=new Vector3(), displacement=new Vector3();
 const state={position:new Vector3(),eye:new Vector3(),target:new Vector3(),heading:0,bank:0};
 const habitatFor=name=>habitats.find(habitat=>habitat.taxa.includes(name));
-let live,reel,piloting=false,stopped=false,loading=false,tourTime=21,renderTime=21;
+let live,reel,piloting=false,stopped=false,loading=false,tourTime=21,renderTime=21,wildlifeTime=21;
 let yaw=0,pitch=.21,zoom=22,updated=0,lastFrame=0,nearbyKey='',drag;
 let selected;
 let hoverPoint,lastHover=0,hovered;
@@ -195,7 +195,7 @@ function goTo(time){
   if(!Number.isFinite(time)||time<0||time>=reel.duration)return;
   setPilot(false);
   clearHover();
-  tourTime=renderTime=time+.08;
+  tourTime=renderTime=wildlifeTime=time+.08;
   closeDrawer();
   refreshResidents();
 }
@@ -214,6 +214,7 @@ function frame(now){
   const elapsed=now-lastFrame;
   const dt=Math.min(.10,elapsed/1000);
   lastFrame=now;
+  wildlifeTime+=Math.min(.25,elapsed/1000);
   if(elapsed<250)averageFrame+=.045*(elapsed-averageFrame);
   if(now-scaleCheck>3500){
     scaleCheck=now;
@@ -230,10 +231,11 @@ function frame(now){
     fly(dt);
     renderTime=(renderTime+dt)%reel.duration;
   }else if(!stopped){
+    if(tourTime+dt>=reel.duration)wildlifeTime=(tourTime+dt)%reel.duration;
     tourTime=(tourTime+dt)%reel.duration;
     renderTime=tourTime;
   }
-  live.draw(renderTime,piloting?state:null);
+  live.draw(renderTime,piloting?state:null,wildlifeTime);
   updateHover(now);
   if(now-updated>1000){
     updated=now;
@@ -350,7 +352,7 @@ try{
   resizeView();
   new ResizeObserver(resizeView).observe(view);
   const requested=Number(new URLSearchParams(location.search).get('start'));
-  if(requested>0&&requested<reel.duration)tourTime=renderTime=requested;
+  if(requested>0&&requested<reel.duration)tourTime=renderTime=wildlifeTime=requested;
   chapter.replaceChildren(...reel.chapters.map(item=>new Option(item.name,item.start)));
   live.draw(tourTime);
   updateNearby();
