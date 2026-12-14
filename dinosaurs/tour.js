@@ -1,0 +1,248 @@
+import { MathUtils, Vector3 } from '../vendor/three.module.js';
+import { createReel } from './island-reel-scene.js';
+import { islandFootprintScale } from './island-continuous-flight.js';
+import { reelGroundHeight } from './island-reel-walk.js';
+import { animatedModels } from './animated-models.js';
+import { habitats } from './island-habitats.js';
+
+const byId=id=>document.getElementById(id);
+const view=byId('view'), drawer=byId('drawer'), list=byId('nearby');
+const chapter=byId('chapter'), pause=byId('pause'), pilotButton=byId('pilot');
+const models=new Map(animatedModels.map(model=>[model.taxon,model]));
+const flying=new Set(['Archaeopteryx','Microraptor']);
+const facts=fetch(new URL('./tour-fossils.json',import.meta.url)).then(response=>response.ok?response.json():{}).catch(()=>({}));
+const keys=new Set();
+const flightKeys=new Set(['w','a','s','d','q','e','arrowleft','arrowright','arrowup','arrowdown']);
+const forward=new Vector3(), right=new Vector3(), displacement=new Vector3();
+const state={position:new Vector3(),eye:new Vector3(),target:new Vector3(),heading:0,bank:0};
+const habitatFor=name=>habitats.find(habitat=>habitat.taxa.includes(name));
+let live,reel,piloting=false,stopped=false,loading=false,tourTime=21,renderTime=21;
+let yaw=0,pitch=.21,zoom=22,updated=0,lastFrame=0,nearbyKey='',drag;
+let selected;
+
+function closeDrawer(){
+  selected=undefined;
+  drawer.classList.remove('open');
+  drawer.inert=true;
+  list.value='';
+}
+function showAnimal(name){
+  const model=models.get(name);
+  if(!model)return;
+  const habitat=habitatFor(name);
+  const kind=habitat?.marine?'Marine reptile':flying.has(name)?'Flying dinosaur':'Dinosaur';
+  selected=name;
+  byId('animal-kind').textContent=kind;
+  byId('animal-name').textContent=name;
+  byId('animal-habitat').textContent=habitat?.description??'A resident of Saurian Safari.';
+  const source=byId('animal-source');
+  source.href=model.source;
+  source.textContent=model.credit?('Model by '+model.credit+' ↗'):'Model source ↗';
+  drawer.inert=false;
+  drawer.classList.add('open');
+  if([...list.options].some(option=>option.value===name))list.value=name;
+  const pairs=[['Habitat',habitat?.name??'South Reserve']];
+  const details=byId('animal-facts');
+  const fill=()=>details.replaceChildren(...pairs.flatMap(([label,value])=>{
+    const term=document.createElement('dt'), description=document.createElement('dd');
+    term.textContent=label;description.textContent=value;
+    return [term,description];
+  }));
+  fill();
+  facts.then(catalog=>{
+    if(selected!==name)return;
+    const record=catalog[name];
+    if(record){
+      pairs.push(['Fossil sites',record.sites.toLocaleString()]);
+      if(record.younger!==null&&record.older>record.younger)pairs.push(['Recorded ages',record.older+'–'+record.younger+' million years ago']);
+      fill();
+    }
+  });
+}
+
+function setPilot(value){
+  if(value&&!piloting){
+    const pose=live.pose();
+    state.position.copy(pose.position);
+    state.eye.copy(pose.eye);
+    state.heading=pose.heading;
+    displacement.subVectors(pose.eye,pose.position);
+    yaw=Math.atan2(displacement.x,displacement.z);
+    pitch=MathUtils.clamp(Math.atan2(displacement.y,Math.hypot(displacement.x,displacement.z)),.04,1.04);
+    zoom=MathUtils.clamp(displacement.length(),9,66);
+  }
+  piloting=value;
+  pilotButton.textContent=value?'Resume guided flight':'Take controls';
+  pause.hidden=value;
+  byId('touch').hidden=!value;
+  byId('mode').textContent=value?'Manual flight':'Guided flight';
+  updated=0;
+}
+function terrain(x,z){
+  return reelGroundHeight(x/islandFootprintScale,z/islandFootprintScale);
+}
+function control(key,direction){
+  if(direction)keys.add(key);else keys.delete(key);
+}
+function fly(dt){
+  yaw+=((keys.has('arrowleft')?1:0)-(keys.has('arrowright')?1:0))*dt*1.5;
+  pitch=MathUtils.clamp(pitch+((keys.has('arrowup')?1:0)-(keys.has('arrowdown')?1:0))*dt,.04,1.12);
+  forward.set(-Math.sin(yaw),0,-Math.cos(yaw));
+  right.set(Math.cos(yaw),0,-Math.sin(yaw));
+  displacement.set(0,0,0);
+  displacement.addScaledVector(forward,(keys.has('w')?1:0)-(keys.has('s')?1:0));
+  displacement.addScaledVector(right,(keys.has('d')?1:0)-(keys.has('a')?1:0));
+  const moving=displacement.lengthSq()>0;
+  if(moving){
+    displacement.normalize();
+    const heading=Math.atan2(-displacement.z,displacement.x);
+    const turn=Math.atan2(Math.sin(heading-state.heading),Math.cos(heading-state.heading));
+    state.heading+=turn*Math.min(1,dt*5.5);
+    state.bank=MathUtils.lerp(state.bank,-turn*.22,dt*4);
+    state.position.addScaledVector(displacement,dt*(keys.has('shift')?76:39));
+  }else state.bank=MathUtils.lerp(state.bank,0,dt*4);
+  state.position.y+=((keys.has('e')?1:0)-(keys.has('q')?1:0))*dt*20;
+  state.position.x=MathUtils.clamp(state.position.x,-710,710);
+  state.position.z=MathUtils.clamp(state.position.z,-710,710);
+  const floor=Math.max(...[[0,0],[-6,0],[6,0],[0,-6],[0,6]].map(([x,z])=>
+    terrain(state.position.x+x,state.position.z+z)));
+  state.position.y=MathUtils.clamp(state.position.y,Math.max(floor+4.3,3),430);
+  state.eye.copy(state.position).addScaledVector(forward,-zoom*Math.cos(pitch));
+  state.eye.y=Math.max(state.eye.y+zoom*Math.sin(pitch),terrain(state.eye.x,state.eye.z)+2);
+  state.target.copy(state.position).addScaledVector(forward,4.5);
+}
+function updateNearby(){
+  const names=live.nearby();
+  const signature=names.slice().sort().join('|');
+  if(signature===nearbyKey)return;
+  nearbyKey=signature;
+  list.replaceChildren(new Option('Select an animal',''),...names.map(name=>new Option(name,name)));
+  if(selected&&names.includes(selected))list.value=selected;
+}
+
+async function refreshResidents(){
+  if(loading)return;
+  loading=true;
+  try{
+    await reel.prepare(tourTime,piloting?state.position.clone():undefined);
+    byId('status').textContent='';
+  }catch(error){
+    console.error(error);
+  }finally{loading=false;}
+}
+function frame(now){
+  const dt=Math.min(.045,(now-lastFrame)/1000);
+  lastFrame=now;
+  if(piloting){
+    fly(dt);
+    renderTime=(renderTime+dt)%reel.duration;
+  }else if(!stopped){
+    tourTime=(tourTime+dt)%reel.duration;
+    renderTime=tourTime;
+  }
+  live.draw(renderTime,piloting?state:null);
+  if(now-updated>1000){
+    updated=now;
+    updateNearby();
+    const current=reel.chapters.findLast(item=>tourTime>=item.start);
+    if(!piloting&&document.activeElement!==chapter)chapter.value=String(current.start);
+    refreshResidents();
+  }
+  requestAnimationFrame(frame);
+}
+function bind(){
+  const viewport=live.canvas;
+  viewport.tabIndex=0;
+  viewport.setAttribute('aria-label','Live park view. Click an animal, or take controls and fly with the keyboard.');
+  pilotButton.onclick=()=>{setPilot(!piloting);viewport.focus();};
+  pause.onclick=()=>{
+    stopped=!stopped;
+    pause.textContent=stopped?'Play':'Pause';
+  };
+  chapter.onchange=()=>{
+    setPilot(false);
+    tourTime=renderTime=Number(chapter.value)+.08;
+    refreshResidents();
+  };
+  byId('close').onclick=()=>{closeDrawer();viewport.focus();};
+  list.onchange=()=>list.value?showAnimal(list.value):closeDrawer();
+  window.addEventListener('keydown',event=>{
+    const key=event.key.toLowerCase();
+    if(key==='escape'){if(selected)closeDrawer();else if(piloting)setPilot(false);return;}
+    if(event.target.matches?.('input,select,button,textarea')||event.metaKey||event.ctrlKey||event.altKey)return;
+    if(flightKeys.has(key)||key==='shift'){
+      if(!piloting&&key!=='shift')setPilot(true);
+      if(piloting){event.preventDefault();control(key,true);}
+    }
+  });
+  window.addEventListener('keyup',event=>control(event.key.toLowerCase(),false));
+  window.addEventListener('blur',()=>keys.clear());
+  for(const button of byId('touch').querySelectorAll('[data-key]')){
+    button.onpointerdown=event=>{
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      control(button.dataset.key,true);
+    };
+    button.onlostpointercapture=()=>control(button.dataset.key,false);
+    button.onpointerup=()=>control(button.dataset.key,false);
+  }
+  viewport.onpointerdown=event=>{
+    if(event.button!==0)return;
+    viewport.focus({preventScroll:true});
+    viewport.setPointerCapture(event.pointerId);
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,moved:false};
+  };
+  viewport.onpointermove=event=>{
+    if(drag?.id!==event.pointerId)return;
+    const x=event.clientX-drag.x,y=event.clientY-drag.y;
+    if(!drag.moved&&Math.hypot(x,y)<5)return;
+    if(!piloting)setPilot(true);
+    drag.moved=true;
+    yaw-=(x-drag.dx)*.008;
+    pitch=MathUtils.clamp(pitch+(y-drag.dy)*.006,.04,1.12);
+    drag.dx=x;drag.dy=y;
+  };
+  viewport.onpointerup=event=>{
+    if(drag?.id!==event.pointerId)return;
+    if(!drag.moved){
+      const rect=viewport.getBoundingClientRect();
+      const hit=live.pick((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2);
+      if(hit)showAnimal(hit);
+    }
+    drag=undefined;
+  };
+  viewport.onpointercancel=()=>{drag=undefined;};
+  viewport.addEventListener('wheel',event=>{
+    event.preventDefault();
+    if(!piloting)setPilot(true);
+    zoom=MathUtils.clamp(zoom+event.deltaY*.026,9,66);
+  },{passive:false});
+}
+try{
+  const size=()=>{
+    const box=view.getBoundingClientRect();
+    const scale=Math.min(1,1024/box.width,640/box.height);
+    live.resize(Math.round(box.width*scale),Math.round(box.height*scale));
+  };
+  reel=await createReel(960,540,{continuous:true,interactive:true});
+  live=reel.live;
+  view.append(live.canvas);
+  size();
+  new ResizeObserver(size).observe(view);
+  const requested=Number(new URLSearchParams(location.search).get('start'));
+  if(requested>0&&requested<reel.duration)tourTime=renderTime=requested;
+  chapter.replaceChildren(...reel.chapters.map(item=>new Option(item.name,item.start)));
+  await reel.prepare(tourTime);
+  live.draw(tourTime);
+  updateNearby();
+  bind();
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){stopped=true;pause.textContent='Play';}
+  byId('loading').hidden=true;
+  byId('controls').hidden=false;
+  byId('tray').hidden=false;
+  lastFrame=performance.now();
+  requestAnimationFrame(frame);
+}catch(error){
+  byId('status').textContent='The 3D tour could not start. Reload the page to retry, or watch the reel.';
+  console.error(error);
+}
