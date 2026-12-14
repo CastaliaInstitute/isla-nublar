@@ -372,6 +372,26 @@ function detailSkin(material, box, marine, feathered, visibility) {
     if(marine)shader.uniforms.marineBodyHeight={value:new T.Vector2(box.min.y+extent.y*.23,box.min.y+extent.y*.51)};
     shader.vertexShader='varying vec3 vSkinPoint; varying vec3 vSkinNormal;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nvSkinPoint=position; vSkinNormal=normal;');
+    if(!marine&&!feathered){
+      shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',`
+        #include <lights_physical_pars_fragment>
+        void RE_Direct_Skin(IncidentLight light, vec3 point, vec3 normal, vec3 eye,
+            vec3 clearcoatNormal, PhysicalMaterial skin, inout ReflectedLight reflected) {
+          RE_Direct_Physical(light,point,normal,eye,clearcoatNormal,skin,reflected);
+          // Approximate shallow scattering around the terminator. Use the
+          // shadowed incident light so it cannot brighten an occluded surface.
+          float facing=dot(normal,light.direction);
+          float wrapped=clamp((facing+.21)/1.21,0.,1.)-max(facing,0.);
+          float rim=pow(1.-max(dot(normal,eye),0.),3.);
+          float backlit=pow(max(dot(eye,-light.direction),0.),3.);
+          vec3 tint=skin.diffuseContribution*vec3(1.0,.66,.43);
+          reflected.directDiffuse+=light.color*BRDF_Lambert(tint)*
+            (wrapped*.42+rim*backlit*smoothstep(0.,.42,-facing)*.115);
+        }
+        #undef RE_Direct
+        #define RE_Direct RE_Direct_Skin
+      `);
+    }
     shader.fragmentShader=`varying vec3 vSkinPoint;
       varying vec3 vSkinNormal;
       uniform float skinScale;
