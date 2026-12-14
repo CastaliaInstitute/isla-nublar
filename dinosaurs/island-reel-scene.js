@@ -1126,7 +1126,13 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const ctx = output.getContext('2d',{alpha:false});
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2('#adcac9',.00123);
-  const daylight=continuous?await photographicDaylight(scene):null;
+  const optional=promise=>interactive?promise.catch(error=>{
+    console.warn('Optional tour scenery could not load:',error);
+    return null;
+  }):promise;
+  const [daylight,photographs]=continuous?await Promise.all([
+    optional(photographicDaylight(scene)),optional(terrainPhotographs()),
+  ]):[null,null];
   if(!daylight)skyEnvironment(scene);
   scene.add(new THREE.HemisphereLight('#d6e5ff','#8a7957',continuous?.65:1.52));
   const sun = new THREE.DirectionalLight(continuous?'#fff0da':'#ffe0ae',continuous?3.1:2.15);
@@ -1162,9 +1168,8 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const island = new THREE.Group();
   island.scale.set(footprintScale,1,footprintScale);
   scene.add(island);
-  const photographs=continuous?await terrainPhotographs():null;
   const terrainDepth=makeTerrain(island,photographs,continuous?lagoonClock:null,footprintScale,shower?.strength);
-  if(flight)volcanoDebris(island,flight,footprintScale,photographs);
+  if(flight&&photographs)volcanoDebris(island,flight,footprintScale,photographs);
   const waves = water(island, terrainDepth,footprintScale,continuous,daylight,shower?.strength,photographs?.lagoonSand);
   const gate=flight?buildFrontGate(scene,footprintScale,surface):null;
   const forestGaps=flight?[...flight.gaps,[frontGateSite.x+8,frontGateSite.z,38,17]]:[];
@@ -1174,7 +1179,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   if(continuous){
     meadowGrass(island,flight.gaps,lagoonClock);
     lagoonHabitat(island,lagoonClock,footprintScale);
-    await buildReelUndergrowth(island,lagoonClock);
+    await optional(buildReelUndergrowth(island,lagoonClock));
   }
   const clouds = daylight?[]:cloudField(scene);
   const animateSummit=summitVapour(island,continuous);

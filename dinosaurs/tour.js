@@ -269,7 +269,6 @@ try{
   const requested=Number(new URLSearchParams(location.search).get('start'));
   if(requested>0&&requested<reel.duration)tourTime=renderTime=requested;
   chapter.replaceChildren(...reel.chapters.map(item=>new Option(item.name,item.start)));
-  await reel.prepare(tourTime);
   live.draw(tourTime);
   updateNearby();
   bind();
@@ -277,9 +276,14 @@ try{
   byId('loading').hidden=true;
   byId('controls').hidden=false;
   byId('tray').hidden=false;
+  refreshResidents();
   lastFrame=performance.now();
   requestAnimationFrame(frame);
 }catch(error){
-  byId('status').textContent='The 3D tour could not start. Reload the page to retry, or watch the reel.';
+  const text=/webgl|context/i.test(error?.message??'')
+    ?'This browser could not start WebGL. Try a browser with graphics acceleration enabled, or '
+    :'The 3D tour could not start. Reload the page to retry, or ';
+  const reelLink=document.querySelector('header nav a:last-child').cloneNode();
+  byId('status').replaceChildren(text,reelLink,'.');
   console.error(error);
 }

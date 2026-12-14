@@ -523,6 +523,7 @@ export function createFlight(scene,waterClock = {value:0}) {
   const fliers=planFliers();
   let aerialLoading;
   const active=new Map();
+  const retryAfter=new Map();
   const loader=new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('../vendor/draco/'));
   const gaps=residents.filter((avatar,index)=>!avatar.marine&&index%2===0).map(avatar=>[avatar.x,avatar.z,8,9]);
   for(let u=.13;u<.86;u+=.0065){
@@ -590,7 +591,7 @@ export function createFlight(scene,waterClock = {value:0}) {
     active.set(avatar,{frame,mixer,visibility,flap,glide,shadow,contactWidth,contactLength,steer,walk,headingCorrection,body,neck});
   }
   async function prepare(time,landingPosition,viewPosition,interactive){
-    await (aerialLoading??=Promise.all(fliers.map(add)));
+    if(!interactive)await (aerialLoading??=Promise.all(fliers.map(add)));
     const samples=viewPosition?[viewPosition]:[time-1,time,time+1,time+2].map(t=>t>flightDuration&&landingPosition
       ?landingPosition(t,new T.Vector3()):route.getPointAt(clamp(t/flightDuration,0,1)));
     const distance=avatar=>Math.min(...samples.map(point=>Math.hypot(avatar.x-point.x,avatar.z-point.z)));
@@ -608,8 +609,20 @@ export function createFlight(scene,waterClock = {value:0}) {
       disposeAvatar(frame);
       active.delete(avatar);
     }
-    const missing=needed.filter(avatar=>!active.has(avatar));
-    for(let i=0;i<missing.length;i+=6) await Promise.all(missing.slice(i,i+6).map(add));
+    const missing=(interactive?[...needed,...fliers]:needed)
+      .filter(avatar=>!active.has(avatar)&&Date.now()>=(retryAfter.get(avatar)??0));
+    for(let i=0;i<missing.length;i+=6){
+      await Promise.all(missing.slice(i,i+6).map(async avatar=>{
+        try{
+          await add(avatar);
+          retryAfter.delete(avatar);
+        }catch(error){
+          if(!interactive)throw error;
+          retryAfter.set(avatar,Date.now()+15000);
+          console.warn('Tour model will retry:',avatar.model.taxon,error);
+        }
+      }));
+    }
   }
   function pose(time,camera) {
     waterClock.value=time;
