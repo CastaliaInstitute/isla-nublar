@@ -100,7 +100,7 @@ export function makeExposure(renderer, width, height, samples, shutterSeconds, u
   const black = new THREE.Color(0);
   const scratch = new THREE.Color();
 
-  return (time, start, end, shoot) => {
+  const capture=(time, start, end, shoot) => {
     const oldClear = renderer.getClearColor(scratch);
     const oldAlpha = renderer.getClearAlpha();
     const oldAutoClear = renderer.autoClear;
@@ -143,4 +143,10 @@ export function makeExposure(renderer, width, height, samples, shutterSeconds, u
     pass.material = develop;
     renderer.render(pass, camera);
   };
+  capture.resize=(width,height)=>{
+    sample.setSize(width,height);
+    exposure.setSize(width,height);
+    occlusion?.resize(width,height);
+  };
+  return capture;
 }

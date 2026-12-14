@@ -85,6 +85,11 @@ export function makeReelOcclusion(width,height,depth) {
       occlusionSize:{value:new THREE.Vector2(reducedWidth,reducedHeight)},
       depthInput:uniforms.sceneDepth,
     },
+    resize(width,height) {
+      target.setSize(Math.ceil(width/2),Math.ceil(height/2));
+      uniforms.frameSize.value.set(width,height);
+      this.values.occlusionSize.value.set(target.width,target.height);
+    },
     focus(camera,wetness) {
       uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
       uniforms.projectionScale.value=camera.projectionMatrix.elements[5];

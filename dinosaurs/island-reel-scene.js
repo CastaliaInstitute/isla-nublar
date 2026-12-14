@@ -1295,13 +1295,20 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     return output;
   }
   const raycaster=new THREE.Raycaster();
+  const liveExposure=interactive&&flight&&renderer.extensions.has('EXT_color_buffer_float')
+    ?makeExposure(renderer,width,height,1,shutterSeconds,contactShadows,lagoon.y):null;
   const live=interactive&&flight?{
     canvas:renderer.domElement,
-    draw:(time,pilot)=>renderFlightPose(time,0,undefined,pilot),
+    draw(time,pilot){
+      if(liveExposure){
+        liveExposure(time,0,Infinity,(t,i,focus)=>renderFlightPose(t,i,focus,pilot));
+      }else renderFlightPose(time,0,undefined,pilot);
+    },
     nearby:()=>flight.nearby(camera.position),
     pose:()=>({position:fleet.ship.position.clone(),eye:camera.position.clone(),heading:fleet.ship.rotation.y}),
     resize(w,h){
       renderer.setSize(w,h,false);
+      liveExposure?.resize(w,h);
       camera.aspect=w/h;
       camera.updateProjectionMatrix();
     },
