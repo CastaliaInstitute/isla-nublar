@@ -24,7 +24,7 @@ const flightKeys=new Set(['w','a','s','d','q','e','arrowleft','arrowright','arro
 const forward=new Vector3(), right=new Vector3(), displacement=new Vector3();
 const state={position:new Vector3(),eye:new Vector3(),target:new Vector3(),heading:0,bank:0,ground:false,gateOpen:false,gear:0};
 const habitatFor=name=>habitats.find(habitat=>habitat.taxa.includes(name));
-let live,reel,piloting=false,stopped=false,loading=false,tourTime=21,renderTime=21,wildlifeTime=21;
+let live,reel,piloting=false,stopped=false,tourTime=21,renderTime=21,wildlifeTime=21;
 let yaw=0,pitch=.21,zoom=22,updated=0,lastFrame=0,nearbyKey='',drag;
 let selected;
 let hoverPoint,lastHover=0,hovered;
@@ -248,7 +248,9 @@ function toggleNavigation(open){
 function goTo(time){
   if(!Number.isFinite(time)||time<0||time>=reel.duration)return;
   const wasLanded=arrived();
-  tourTime=renderTime=wildlifeTime=time+.08;
+  const lagoonChapter=reel.chapters.find(item=>item.name==='Kelp Lagoon');
+  const destination=time===lagoonChapter?.start?time+3.5:time+.08;
+  tourTime=renderTime=wildlifeTime=destination;
   if(wasLanded){stopped=false;pause.textContent='Pause';}
   setPilot(false);
   clearHover();
@@ -257,14 +259,12 @@ function goTo(time){
 }
 
 async function refreshResidents(){
-  if(loading)return;
-  loading=true;
   try{
     await reel.prepare(tourTime,piloting?state.position.clone():undefined);
     byId('status').textContent='';
   }catch(error){
     console.error(error);
-  }finally{loading=false;}
+  }
 }
 function frame(now){
   const elapsed=now-lastFrame;
@@ -293,7 +293,7 @@ function frame(now){
   }
   live.draw(renderTime,piloting?state:null,wildlifeTime);
   updateHover(now);
-  if(now-updated>1000){
+  if(now-updated>500){
     updated=now;
     updateNearby();
     const current=reel.chapters.findLast(item=>tourTime>=item.start);

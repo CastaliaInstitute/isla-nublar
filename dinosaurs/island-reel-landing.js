@@ -1,9 +1,9 @@
-import { MathUtils, Object3D, PerspectiveCamera, Vector3 } from '../vendor/three.module.js';
+import { CatmullRomCurve3, MathUtils, Object3D, PerspectiveCamera, Vector3 } from '../vendor/three.module.js';
 import { reelGroundHeight } from './island-reel-walk.js';
 
-export const landingDuration=26;
-export const touchdownTime=21.4;
-const offshoreTurn=10.8, arrival=16, doorsStart=22.05;
+export const landingDuration=46;
+export const touchdownTime=41.4;
+const arrival=36, doorsStart=42.05;
 export const landingRideHeight=1.16*2.05;
 const wheelDrop=landingRideHeight/2.05;
 
@@ -28,17 +28,32 @@ export function makeGateLanding(gate, approach, start, footprint) {
   const offsetVelocity=camera.position.clone().sub(previousCamera).multiplyScalar(1/.08).sub(initialVelocity);
   const initialAim=camera.getWorldDirection(new Vector3()).multiplyScalar(initialOffset.length()+12).add(initialOffset);
   const touchdownPoint=new Vector3(gate.x+19,gate.y+landingRideHeight,gate.z);
-  const turn=new Vector3(gate.x+78,gate.y+69,gate.z-54);
-  const turnVelocity=new Vector3(6,-11,13.5);
   const entry=new Vector3(gate.x+63,gate.y+23,gate.z);
-  const entryVelocity=new Vector3(-13.8,-6.5,0);
+  const coast=new CatmullRomCurve3([
+    initial,initial.clone().addScaledVector(initialVelocity,2.2),
+    new Vector3(65,initial.y-7,-441),
+    new Vector3(201,initial.y-40,-506),
+    new Vector3(358,gate.y+151,-485),
+    new Vector3(466,gate.y+104,-413),
+    new Vector3(476,gate.y+78,-337),
+    new Vector3(417,gate.y+56,gate.z+4),
+    new Vector3(gate.x+91,gate.y+34,gate.z),entry,
+  ]);
+  coast.arcLengthDivisions=1200;
+  const span=coast.getLength();
+  const entryVelocity=coast.getTangentAt(1).multiplyScalar(14.8);
+  const startRate=initialVelocity.length()*arrival/span;
+  const endRate=entryVelocity.length()*arrival/span;
   const still=new Vector3();
   const offset=new Vector3(), target=new Vector3(), future=new Vector3(), velocity=new Vector3();
   const chase=new Vector3(), aimOffset=new Vector3();
   const ground=(x,z)=>reelGroundHeight(x/footprint,z/footprint);
   function path(out,time){
-    if(time<=offshoreTurn)return interpolate(out,initial,turn,initialVelocity,turnVelocity,time,offshoreTurn);
-    if(time<=arrival)return interpolate(out,turn,entry,turnVelocity,entryVelocity,time-offshoreTurn,arrival-offshoreTurn);
+    if(time<=arrival){
+      const u=MathUtils.clamp(time/arrival,0,1);
+      const progress=u*u*(3-2*u)+u*(1-u)*((1-u)*startRate-u*endRate);
+      return coast.getPointAt(progress,out);
+    }
     return interpolate(out,entry,touchdownPoint,entryVelocity,still,time-arrival,touchdownTime-arrival);
   }
   const pose=(time, view, craft)=>{
@@ -62,7 +77,7 @@ export function makeGateLanding(gate, approach, start, footprint) {
     aimOffset.set(facingX*10,3.5,facingZ*10);
     target.copy(initialAim).lerp(aimOffset,MathUtils.smoothstep(t,0,8)).add(craft.position);
     view.lookAt(target);
-    gate.pose(time,MathUtils.smoothstep(t,doorsStart,25.2));
+    gate.pose(time,MathUtils.smoothstep(t,doorsStart,45.2));
     return MathUtils.smoothstep(t,arrival-2.6,arrival);
   };
   pose.position=(time,out)=>path(out,time-start);

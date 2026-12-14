@@ -543,6 +543,9 @@ export function createFlight(scene,waterClock = {value:0},canopyShade) {
   const fliers=planFliers();
   let aerialLoading;
   const active=new Map();
+  const pending=new Map();
+  const swimmers=residents.filter(avatar=>avatar.marine);
+  const diveStart=Math.floor(fraction(intervals.find(([id])=>id==='lagoon')[1])*flightDuration);
   const retryAfter=new Map();
   const loader=new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('../vendor/draco/'));
   const gaps=residents.filter((avatar,index)=>!avatar.marine&&index%2===0).map(avatar=>[avatar.x,avatar.z,8,9]);
@@ -617,9 +620,14 @@ export function createFlight(scene,waterClock = {value:0},canopyShade) {
       ?landingPosition(t,new T.Vector3()):route.getPointAt(clamp(t/flightDuration,0,1)));
     const distance=avatar=>Math.min(...samples.map(point=>Math.hypot(avatar.x-point.x,avatar.z-point.z)));
     const candidates=residents.filter(avatar=>distance(avatar)<(avatar.marine?181:234));
-    const needed=interactive?candidates.sort((a,b)=>distance(a)-distance(b)).slice(0,26):candidates;
+    const diving=interactive&&(viewPosition?lagoonEllipse(viewPosition.x,viewPosition.z)<1.6:
+      time>=diveStart-9&&time<=diveStart+10);
+    const priority=diving?swimmers:[];
+    const needed=interactive?[...priority,...candidates.filter(a=>!priority.includes(a))
+      .sort((a,b)=>distance(a)-distance(b)).slice(0,26)]:candidates;
     for(const [avatar,{frame,mixer,shadow}] of active){
       if(avatar.encounter!==undefined||needed.includes(avatar))continue;
+      if(interactive&&frame.visible&&distance(avatar)<260)continue;
       mixer.stopAllAction();
       scene.remove(frame);
       if(shadow){
@@ -632,22 +640,37 @@ export function createFlight(scene,waterClock = {value:0},canopyShade) {
     }
     const missing=(interactive?[...needed,...fliers]:needed)
       .filter(avatar=>!active.has(avatar)&&Date.now()>=(retryAfter.get(avatar)??0));
-    for(let i=0;i<missing.length;i+=6){
-      await Promise.all(missing.slice(i,i+6).map(async avatar=>{
-        try{
-          await add(avatar);
+    if(interactive){
+      const jobs=[];
+      for(const avatar of missing){
+        if(pending.has(avatar))continue;
+        if(pending.size>=(diving&&avatar.marine?12:6))break;
+        const job=add(avatar).then(()=>{
+          active.get(avatar).arrival=0;
           retryAfter.delete(avatar);
-        }catch(error){
-          if(!interactive)throw error;
+        }).catch(error=>{
           retryAfter.set(avatar,Date.now()+15000);
           console.warn('Tour model will retry:',avatar.model.taxon,error);
-        }
-      }));
+        }).finally(()=>pending.delete(avatar));
+        pending.set(avatar,job);
+        jobs.push(job);
+      }
+      await Promise.all(jobs);
+      return;
+    }
+    for(let i=0;i<missing.length;i+=6){
+      await Promise.all(missing.slice(i,i+6).map(add));
     }
   }
+  let lastPose;
   function pose(time,camera) {
+    const delta=lastPose===undefined?0:Math.min(.1,Math.abs(time-lastPose));
+    lastPose=time;
     waterClock.value=time;
-    for(const [avatar,{frame,mixer,visibility,flap,glide,shadow,contactWidth,contactLength,steer,walk,headingCorrection,body,neck}] of active){
+    for(const [avatar,resident] of active){
+      const {frame,mixer,visibility,flap,glide,shadow,contactWidth,contactLength,steer,walk,headingCorrection,body,neck}=resident;
+      if(resident.arrival!==undefined)resident.arrival=Math.min(1,resident.arrival+delta/1.35);
+      const fade=T.MathUtils.smoothstep(resident.arrival??1,0,1);
       if(avatar.encounter!==undefined){
         aerialPosition(avatar,time,frame.position);
         const sample=.22;
@@ -668,7 +691,7 @@ export function createFlight(scene,waterClock = {value:0},canopyShade) {
         if(glide&&flap){glide.setEffectiveWeight(1-wings);flap.setEffectiveWeight(wings);}
         const pace=avatar.pace*(arch?1.38:1.18);
         mixer.setTime(time*pace+avatar.phase+.057*Math.sin(time*2.7+avatar.phase));
-        visibility.value=1-T.MathUtils.smoothstep(frame.position.distanceTo(camera.position),140,210);
+        visibility.value=fade*(1-T.MathUtils.smoothstep(frame.position.distanceTo(camera.position),140,210));
         frame.visible=visibility.value>0;
         continue;
       }
@@ -696,7 +719,7 @@ export function createFlight(scene,waterClock = {value:0},canopyShade) {
         mixer.setTime(time*pace+phase);
       }
       const distance=frame.position.distanceTo(camera.position);
-      visibility.value=1-T.MathUtils.smoothstep(distance,marine?55:140,marine?90:192);
+      visibility.value=fade*(1-T.MathUtils.smoothstep(distance,marine?55:140,marine?90:192));
       frame.visible=visibility.value>0;
       if(shadow){
         const opacity=.53*visibility.value*(1-T.MathUtils.smoothstep(distance,92,133));
