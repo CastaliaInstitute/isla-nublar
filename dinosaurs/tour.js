@@ -10,6 +10,8 @@ const view=byId('view'), drawer=byId('drawer'), list=byId('nearby');
 const chapter=byId('chapter'), pause=byId('pause'), pilotButton=byId('pilot');
 const navigation=byId('navigation-screen'), mapFrame=byId('navigation-map');
 const mapToggle=byId('navigation-toggle');
+const music=byId('tour-music'), musicToggle=byId('music-toggle');
+let musicChosen=false;
 const models=new Map(animatedModels.map(model=>[model.taxon,model]));
 const flying=new Set(['Archaeopteryx','Microraptor']);
 const facts=fetch(new URL('./tour-fossils.json',import.meta.url)).then(response=>response.ok?response.json():{}).catch(()=>({}));
@@ -21,6 +23,13 @@ const habitatFor=name=>habitats.find(habitat=>habitat.taxa.includes(name));
 let live,reel,piloting=false,stopped=false,loading=false,tourTime=21,renderTime=21;
 let yaw=0,pitch=.21,zoom=22,updated=0,lastFrame=0,nearbyKey='',drag;
 let selected;
+let renderScale=1, averageFrame=20, scaleCheck=0;
+
+function resizeView(){
+  const box=view.getBoundingClientRect();
+  const scale=renderScale*Math.min(1,1024/box.width,640/box.height);
+  live.resize(Math.max(1,Math.round(box.width*scale)),Math.max(1,Math.round(box.height*scale)));
+}
 
 function closeDrawer(){
   selected=undefined;
@@ -160,8 +169,21 @@ async function refreshResidents(){
   }finally{loading=false;}
 }
 function frame(now){
-  const dt=Math.min(.045,(now-lastFrame)/1000);
+  const elapsed=now-lastFrame;
+  const dt=Math.min(.10,elapsed/1000);
   lastFrame=now;
+  if(elapsed<250)averageFrame+=.045*(elapsed-averageFrame);
+  if(now-scaleCheck>3500){
+    scaleCheck=now;
+    const next=averageFrame>34?Math.max(.58,renderScale-.12)
+      :averageFrame<22?Math.min(1,renderScale+.06):renderScale;
+    if(next!==renderScale){
+      renderScale=next;
+      if(next<=.76)live.setEffects(false);
+      else if(next>=.9)live.setEffects(true);
+      resizeView();
+    }
+  }
   if(piloting){
     fly(dt);
     renderTime=(renderTime+dt)%reel.duration;
@@ -184,9 +206,27 @@ function bind(){
   const viewport=live.canvas;
   viewport.tabIndex=0;
   viewport.setAttribute('aria-label','Live park view. Click an animal, or take controls and fly with the keyboard.');
-  pilotButton.onclick=()=>{setPilot(!piloting);viewport.focus();};
+  music.volume=.60;
+  const setMusicState=()=>{
+    musicToggle.setAttribute('aria-pressed',String(!music.paused));
+    musicToggle.textContent=music.paused?'Music':'Mute music';
+  };
+  music.addEventListener('play',setMusicState);
+  music.addEventListener('pause',setMusicState);
+  const startMusic=()=>{
+    if(musicChosen)return;
+    musicChosen=true;
+    music.play().catch(()=>{musicChosen=false;});
+  };
+  musicToggle.onclick=()=>{
+    musicChosen=true;
+    if(music.paused)music.play().catch(()=>{musicToggle.textContent='Retry music';});
+    else music.pause();
+  };
+  pilotButton.onclick=()=>{startMusic();setPilot(!piloting);viewport.focus();};
   pause.onclick=()=>{
     stopped=!stopped;
+    if(!stopped)startMusic();
     pause.textContent=stopped?'Play':'Pause';
   };
   chapter.onchange=()=>goTo(Number(chapter.value));
@@ -256,16 +296,11 @@ function bind(){
   },{passive:false});
 }
 try{
-  const size=()=>{
-    const box=view.getBoundingClientRect();
-    const scale=Math.min(1,1024/box.width,640/box.height);
-    live.resize(Math.round(box.width*scale),Math.round(box.height*scale));
-  };
   reel=await createReel(960,540,{continuous:true,interactive:true});
   live=reel.live;
   view.append(live.canvas);
-  size();
-  new ResizeObserver(size).observe(view);
+  resizeView();
+  new ResizeObserver(resizeView).observe(view);
   const requested=Number(new URLSearchParams(location.search).get('start'));
   if(requested>0&&requested<reel.duration)tourTime=renderTime=requested;
   chapter.replaceChildren(...reel.chapters.map(item=>new Option(item.name,item.start)));
@@ -278,6 +313,7 @@ try{
   byId('tray').hidden=false;
   refreshResidents();
   lastFrame=performance.now();
+  scaleCheck=lastFrame;
   requestAnimationFrame(frame);
 }catch(error){
   const text=/webgl|context/i.test(error?.message??'')

@@ -14,7 +14,7 @@ function geometryFromPoints(positions, colors) {
   return geometry;
 }
 
-function crownTemplate(kind) {
+function crownTemplate(kind,interactive) {
   const positions=[], shades=[];
   const form=kind%3;
   const spread=[1.04,.80,1.29][form], height=[.80,1.18,.70][form];
@@ -47,7 +47,7 @@ function crownTemplate(kind) {
       twig.z+=Math.sin(azimuth+side*1.19)*forkLength;
       twig.y+=.07+.17*hash(index,162+kind);
       if(cluster<3)branchPoints.push(fork.clone(),twig.clone());
-      for(let leaflet=0;leaflet<11;leaflet++){
+      for(let leaflet=0;leaflet<(interactive?6:11);leaflet++){
         const i=index*11+leaflet;
         const u=.35+.78*hash(i,kind+51);
         const phi=leaflet*2.399963+branch;
@@ -60,7 +60,7 @@ function crownTemplate(kind) {
         const heading=phi*.76+azimuth*.24;
         axis.set(Math.cos(heading),.62*(hash(i,162)-.3),Math.sin(heading)).normalize();
         cross.set(-axis.z,.43*(2*hash(i,133)-1),axis.x).normalize();
-        const length=.109+.154*hash(i,81);
+        const length=(.109+.154*hash(i,81))*(interactive?1.22:1);
         const width=length*(.19+.16*hash(i,46));
         shoulder.copy(leafBase).addScaledVector(axis,length*.32);
         const lowerLeft=shoulder.clone().addScaledVector(cross,width);
@@ -197,14 +197,14 @@ function animatedLeaves(material, clock, strength, isPalm=false) {
   return material;
 }
 
-export function buildReelForest(scene, addSurfaceDetail, extraGaps = []) {
+export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interactive = false) {
   const clock = { value: 0 };
   const count=1500;
   const crownMaterial=transmitLeafLight(animatedLeaves(addSurfaceDetail(new THREE.MeshStandardMaterial({
     color:0xffffff, vertexColors:true, side:THREE.DoubleSide, roughness:.76,
   }),2.2,.46),clock,.075),.54);
   const templateCount=6, capacity=count*3/templateCount;
-  const templates=Array.from({length:templateCount},(_,kind)=>crownTemplate(kind));
+  const templates=Array.from({length:templateCount},(_,kind)=>crownTemplate(kind,interactive));
   const crowns=templates.map(template=>new THREE.InstancedMesh(template.foliage,crownMaterial,capacity));
   const bark=addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x514739,roughness:.96}),3,.72);
   const branches=templates.map(template=>new THREE.InstancedMesh(template.branches,bark,capacity));
@@ -245,7 +245,38 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = []) {
   trunks.count=total;
   trunks.castShadow=true;
   trunks.receiveShadow=true;
-  scene.add(...branches,...crowns,trunks);
+  const forestMeshes=[...branches,...crowns,trunks];
+  if(interactive){
+    // Give each grove its own bounds so the renderer can omit trees outside
+    // the camera and shadow frusta on both passes.
+    const matrix=new THREE.Matrix4();
+    const tint=new THREE.Color();
+    for(const source of forestMeshes){
+      const groves=new Map();
+      for(let i=0;i<source.count;i++){
+        source.getMatrixAt(i,matrix);
+        const key=Math.floor(matrix.elements[12]/148)+','+Math.floor(matrix.elements[14]/148);
+        if(!groves.has(key))groves.set(key,[]);
+        groves.get(key).push(i);
+      }
+      for(const instances of groves.values()){
+        const grove=new THREE.InstancedMesh(source.geometry,source.material,instances.length);
+        instances.forEach((index,slot)=>{
+          source.getMatrixAt(index,matrix);
+          grove.setMatrixAt(slot,matrix);
+          if(source.instanceColor){
+            source.getColorAt(index,tint);
+            grove.setColorAt(slot,tint);
+          }
+        });
+        grove.castShadow=source.castShadow;
+        grove.receiveShadow=source.receiveShadow;
+        grove.computeBoundingSphere();
+        scene.add(grove);
+      }
+      source.dispose();
+    }
+  }else scene.add(...forestMeshes);
 
   const palmCount=180;
   const palmTrees=new THREE.InstancedMesh(palmTrunk(),

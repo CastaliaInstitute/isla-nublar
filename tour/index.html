@@ -28,6 +28,7 @@
       <div class="actions">
         <button id="pilot" type="button">Take controls</button>
         <button id="pause" type="button">Pause</button>
+        <button id="music-toggle" type="button" aria-pressed="false">Music</button>
       </div>
     </div>
     <section id="navigation-screen" class="navigation-screen" aria-labelledby="navigation-title" hidden>
@@ -57,6 +58,7 @@
       <a id="animal-source" target="_blank" rel="noopener">Model source ↗</a>
     </aside>
   </section>
+  <audio id="tour-music" src="./tour-music.m4a" preload="none" loop></audio>
   <p id="instructions" class="instructions">Click an animal for details. Take controls to fly with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and change altitude with <kbd>Q</kbd> / <kbd>E</kbd>. Drag or use the arrow keys to move the camera. Scroll to zoom.</p>
 </main>
 </body>

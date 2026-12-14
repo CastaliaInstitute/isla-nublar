@@ -123,10 +123,11 @@ function finishNautilus(ship) {
   });
 }
 
-async function terrainPhotographs() {
+async function terrainPhotographs(interactive) {
   const loader=new THREE.TextureLoader();
   const load=async(file,color=true)=>{
-    const texture=await loader.loadAsync(new URL('./reel-materials/'+file,import.meta.url).href);
+    const name=interactive?file.replace('.jpg','-live.jpg'):file;
+    const texture=await loader.loadAsync(new URL('./reel-materials/'+name,import.meta.url).href);
     texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
     texture.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace;
     texture.anisotropy=8;
@@ -676,9 +677,11 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
   return { time: uniforms.time, submerged: lagoonMaterial.uniforms.submerged, lagoonMaterial };
 }
 
-async function photographicDaylight(scene) {
+async function photographicDaylight(scene,interactive) {
   const load=(file)=>new HDRLoader().loadAsync(new URL('./reel-materials/'+file,import.meta.url).href);
-  const [sky,lighting]=await Promise.all([load('partly-cloudy-sky.hdr'),load('partly-cloudy-lighting.hdr')]);
+  const [sky,lighting]=await Promise.all([
+    load(interactive?'partly-cloudy-live.hdr':'partly-cloudy-sky.hdr'),load('partly-cloudy-lighting.hdr'),
+  ]);
   const rotation=-1.80;
   const direction=new THREE.Vector3(.55456,.74198,.37673)
     .applyAxisAngle(THREE.Object3D.DEFAULT_UP,rotation).normalize();
@@ -1131,7 +1134,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     return null;
   }):promise;
   const [daylight,photographs]=continuous?await Promise.all([
-    optional(photographicDaylight(scene)),optional(terrainPhotographs()),
+    optional(photographicDaylight(scene,interactive)),optional(terrainPhotographs(interactive)),
   ]):[null,null];
   if(!daylight)skyEnvironment(scene);
   scene.add(new THREE.HemisphereLight('#d6e5ff','#8a7957',continuous?.65:1.52));
@@ -1173,13 +1176,14 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const waves = water(island, terrainDepth,footprintScale,continuous,daylight,shower?.strength,photographs?.lagoonSand);
   const gate=flight?buildFrontGate(scene,footprintScale,surface):null;
   const forestGaps=flight?[...flight.gaps,[frontGateSite.x+8,frontGateSite.z,38,17]]:[];
-  const animateForest = buildReelForest(island,surface,forestGaps);
+  const animateForest = buildReelForest(island,surface,forestGaps,interactive);
   buildParkStructures(island);
   groundCover(island);
   if(continuous){
     meadowGrass(island,flight.gaps,lagoonClock);
     lagoonHabitat(island,lagoonClock,footprintScale);
-    await optional(buildReelUndergrowth(island,lagoonClock));
+    const undergrowth=optional(buildReelUndergrowth(island,lagoonClock));
+    if(!interactive)await undergrowth;
   }
   const clouds = daylight?[]:cloudField(scene);
   const animateSummit=summitVapour(island,continuous);
@@ -1355,12 +1359,17 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const raycaster=new THREE.Raycaster();
   const liveExposure=interactive&&flight&&renderer.extensions.has('EXT_color_buffer_float')
     ?makeExposure(renderer,width,height,1,shutterSeconds,contactShadows,lagoon.y):null;
+  let liveEffects=true;
   const live=interactive&&flight?{
     canvas:renderer.domElement,
     draw(time,pilot){
-      if(liveExposure){
+      if(liveExposure&&liveEffects){
         liveExposure(time,0,Infinity,(t,i,focus)=>renderFlightPose(t,i,focus,pilot));
       }else renderFlightPose(time,0,undefined,pilot);
+    },
+    setEffects(enabled){
+      liveEffects=enabled;
+      renderer.shadowMap.enabled=enabled;
     },
     nearby:()=>flight.nearby(camera.position),
     pose:()=>({position:fleet.ship.position.clone(),eye:camera.position.clone(),heading:fleet.ship.rotation.y}),
