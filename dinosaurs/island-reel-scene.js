@@ -4,7 +4,7 @@ import { createFlight, flightChapters, flightDuration, islandFootprintScale } fr
 import { HDRLoader } from '../vendor/HDRLoader.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { buildFrontGate, buildParkStructures, frontGateSite } from './island-reel-park.js';
-import { deployLandingGear, landingDuration, makeGateLanding, touchdownTime } from './island-reel-landing.js';
+import { deployLandingGear, landingDuration, makeGateLanding } from './island-reel-landing.js';
 import { makeMarshShower } from './island-reel-weather.js';
 import { buildReelForest, buildReelUndergrowth, transmitLeafLight } from './island-reel-vegetation.js';
 import { makeExposure } from './island-reel-exposure.js';
@@ -1203,9 +1203,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   }
   fleet.setUnderway(true);
   fleet.updateLandingGear(false);
-  fleet.updatePropellers(true,10,1);
-  const rotors = [];
-  fleet.ship.traverse(node => { if (node.name === 'Propeller rotor') rotors.push(node); });
+  fleet.updatePropellers(false,0);
   fleet.ship.scale.setScalar(2.05);
   fleet.ship.traverse(node=>{
     if(node.isMesh && !node.userData.exposureSurface){
@@ -1232,7 +1230,6 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     const ship = shot.ship.getPoint(phase);
     const tangent = shot.ship.getTangent(phase);
     fleet.ship.position.copy(ship);
-    rotors.forEach((rotor, index) => { rotor.rotation.x = (index ? 1 : -1) * 29 * time; });
     fleet.ship.rotation.set(.035*Math.sin(time*1.7),Math.atan2(-tangent.z,tangent.x),-.10-.10*Math.sin(phase*Math.PI),'YXZ');
     shot.camera.getPoint(phase,camera.position);
     camera.position.y = Math.max(camera.position.y,landscape(camera.position.x,camera.position.z)+(shot.submerged ? .45 : 5));
@@ -1286,11 +1283,6 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     sun.intensity=THREE.MathUtils.lerp(3.1,1.90,wetLens)*(1-.72*rainfall);
     scene.backgroundIntensity=1.14-.58*rainfall;
     scene.environmentIntensity=.74-.17*rainfall;
-    const stopped=pilot?0:Math.max(0,time-flightDuration-touchdownTime);
-    const spin=1-smooth(stopped,0,2.8);
-    const elapsed=Math.min(stopped,2.8);
-    const rotorTime=elapsed===0?time:flightDuration+touchdownTime+elapsed-elapsed**3/2.8**2+.5*elapsed**4/2.8**3;
-    fleet.setRotorExposure(rotorTime,shutterSeconds/samples*spin);
     waves.time.value=time;
     waves.submerged.value=wetLens;
     waves.lagoonMaterial.transparent=wetLens>0;
