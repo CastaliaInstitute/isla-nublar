@@ -194,7 +194,17 @@ function photographTerrain(material,textures,footprintScale,rainStrength) {
       vec3 sandDetail=texture2D(lagoonSand,groundUv*.55).rgb;
       diffuseColor.rgb*=mix(vec3(1.),clamp(sandDetail/vec3(.162,.117,.094),.39,1.78),bedCoverage*.75);
       float damp=rainStrength*(.42+.58*smoothstep(.24,.69,scaleNoise))*(1.-bedCoverage);
+      // Damp sand extends slightly above the current waterline.
+      float shoreVariation=grain(texturePoint*.43);
+      float lagoonEdge=1.-smoothstep(.94,1.40,dot(bedUv,bedUv));
+      float lagoonMargin=texturePoint.y-${lagoon.y.toFixed(2)};
+      float dampReach=.88+shoreVariation*.59;
+      float oceanBand=smoothstep(-.40,-.06,texturePoint.y)*(1.-smoothstep(.13,dampReach,texturePoint.y));
+      float lagoonBand=smoothstep(-.40,-.06,lagoonMargin)*(1.-smoothstep(.13,dampReach,lagoonMargin));
+      float wetBand=max(oceanBand,lagoonBand*lagoonEdge);
+      float beachDamp=wetBand*(1.-smoothstep(.24,.54,incline));
       diffuseColor.rgb*=1.-damp*.21;
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.64,.68,.71),beachDamp);
       `).replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
       vec3 tangent=(viewMatrix*vec4(1,0,0,0)).xyz;
@@ -215,6 +225,7 @@ function photographTerrain(material,textures,footprintScale,rainStrength) {
         roughnessFactor=mix(roughnessFactor,.82+.07*scaleNoise,stoneCoverage);
       }
       roughnessFactor=mix(roughnessFactor,.38,damp*.68);
+      roughnessFactor=mix(roughnessFactor,.27,beachDamp*.75);
       `);
   };
 }
