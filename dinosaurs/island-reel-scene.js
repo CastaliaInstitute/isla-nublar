@@ -12,7 +12,7 @@ import { prepareTerrainWalk, reelGroundHeight } from './island-reel-walk.js';
 import { fitSaucerReelDetail } from '../models/saucer-reel-detail.js';
 import { createAluminumSaucer } from '../models/aluminum-saucer.js';
 import { sea, terrainSize, terrainSegments, lagoon, riverPath, hash, mix, clamp, smooth,
-  noise, ellipse, riverDistance, riverLevel, landscape, parkRoad } from './island-geography.js';
+  noise, ellipse, riverDistance, riverLevel, landscape, nearParkRoad } from './island-geography.js';
 
 // The film stages the supplied map's volcano to the north, wooded western
 // highlands, eastern river and central-southern lagoon in an original terrain.
@@ -242,14 +242,23 @@ function makeTerrain(scene,photographs,waterClock,footprintScale,rainStrength,ca
   const dry = new THREE.Color('#62774a'), rock = new THREE.Color('#48443a');
   const ash = new THREE.Color('#7e7365'), soil = new THREE.Color('#554432');
   const color = new THREE.Color();
+  const grid=terrainSegments+1;
+  const spacing=terrainSize/terrainSegments;
+  for(let i=0;i<points.count;i++){
+    points.setY(i,landscape(points.getX(i),points.getZ(i)));
+  }
   for (let i = 0; i < points.count; i++) {
     const x = points.getX(i), z = points.getZ(i);
-    const y = landscape(x, z);
-    points.setY(i, y);
+    const y = points.getY(i);
     const detail = noise(x * .11, z * .11);
     const drainage = noise(x*.047,z*.064);
     const eroded = noise(x*.18+detail*3,z*.23+drainage*2);
-    const hillside=Math.hypot(landscape(x+1,z)-landscape(x-1,z),landscape(x,z+1)-landscape(x,z-1))*.5;
+    const col=i%grid;
+    const left=col>0?i-1:i, right=col<terrainSegments?i+1:i;
+    const top=i>=grid?i-grid:i, bottom=i+grid<points.count?i+grid:i;
+    const hillside=Math.hypot(
+      (points.getY(right)-points.getY(left))/((right-left)*spacing),
+      (points.getY(bottom)-points.getY(top))/((bottom-top)/grid*spacing));
     color.copy(wet).lerp(dry, detail*.55+drainage*.45);
     color.lerp(soil,smooth(eroded,.46,.77)*smooth(hillside,.11,.37)*.62);
     color.lerp(sand, (1 - smooth(y, -.7, 10)) * .94);
@@ -394,7 +403,7 @@ function groundCover(scene) {
     const x=forRiver ? 74+hash(i,19)*166 : -350+hash(i,19)*465;
     const z=forRiver ? 2+hash(i,29)*175 : -185+hash(i,29)*285;
     const y=landscape(x,z);
-    if(y < 12 || riverDistance(x,z)<14 || noise(x*.14,z*.14)<.36) continue;
+    if(y < 12 || riverDistance(x,z)<14 || noise(x*.14,z*.14)<.36||nearParkRoad(x,z,3.3)) continue;
     matrix.position.set(x,y-.12,z);
     matrix.rotation.y = hash(i,72)*Math.PI*2;
     matrix.scale.setScalar(.45+hash(i,49)*1.65);
@@ -407,7 +416,7 @@ function groundCover(scene) {
   scene.add(plants);
 }
 
-function meadowGrass(scene, clearings, clock, canopyShade) {
+function meadowGrass(scene, clearings, clock, canopyShade, interactive) {
   const positions=[], colors=[];
   for(let blade=0;blade<7;blade++){
     const angle=blade*2.399963;
@@ -453,7 +462,6 @@ function meadowGrass(scene, clearings, clock, canopyShade) {
   }
   const grass=new THREE.InstancedMesh(geometry,transmitLeafLight(material,.43),tiles.size);
   const transform=new THREE.Object3D(), color=new THREE.Color();
-  const road=new THREE.CatmullRomCurve3(parkRoad.map(([x,z])=>new THREE.Vector3(x,0,z))).getPoints(190);
   let count=0;
   for(const tile of tiles){
     const j=Math.round(tile/4096), i=tile-j*4096;
@@ -461,7 +469,7 @@ function meadowGrass(scene, clearings, clock, canopyShade) {
     const x=(i+hash(seed,67)-.5)*spacing, z=(j+hash(seed,71)-.5)*spacing;
     const patch=noise(x*.32,z*.32)*.63+noise(x*.09,z*.09)*.37;
     if(hash(seed,78)>smooth(patch,.28,.68)*.94 || riverDistance(x,z)<8 ||
-      road.some(point=>(x-point.x)**2+(z-point.z)**2<22))continue;
+      nearParkRoad(x,z,3.8))continue;
     const y=reelGroundHeight(x,z);
     if(y<8 || y>71 || (y<lagoon.y+.38&&ellipse(x,z,lagoon.x,lagoon.z,lagoon.rx,lagoon.rz)<1.12))continue;
     transform.position.set(x,y-.026,z);
@@ -475,7 +483,42 @@ function meadowGrass(scene, clearings, clock, canopyShade) {
   grass.count=count;
   canopyShade.apply(material);
   grass.receiveShadow=true;
-  scene.add(grass);
+  if(!interactive){
+    scene.add(grass);
+    return null;
+  }
+  const cells=new Map();
+  const matrix=new THREE.Matrix4();
+  for(let i=0;i<count;i++){
+    grass.getMatrixAt(i,matrix);
+    const key=Math.floor(matrix.elements[12]/44)+','+Math.floor(matrix.elements[14]/44);
+    if(!cells.has(key))cells.set(key,[]);
+    cells.get(key).push(i);
+  }
+  const patches=[];
+  for(const group of cells.values()){
+    const patch=new THREE.InstancedMesh(geometry,material,group.length);
+    group.forEach((index,i)=>{
+      grass.getMatrixAt(index,matrix);
+      patch.setMatrixAt(i,matrix);
+      grass.getColorAt(index,color);
+      patch.setColorAt(i,color);
+    });
+    patch.receiveShadow=true;
+    patch.computeBoundingSphere();
+    patches.push(patch);
+    scene.add(patch);
+  }
+  grass.dispose();
+  const center=new THREE.Vector3();
+  return camera=>{
+    const scale=scene.matrixWorld.getMaxScaleOnAxis();
+    for(const patch of patches){
+      const bounds=patch.boundingSphere;
+      const distance=148+bounds.radius*scale;
+      patch.visible=camera.position.distanceToSquared(center.copy(bounds.center).applyMatrix4(scene.matrixWorld))<distance*distance;
+    }
+  };
 }
 
 function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, daylight = null, rainStrength = {value:0}, sand = {value:null}) {
@@ -1225,8 +1268,9 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const animateForest = buildReelForest(island,surface,forestGaps,interactive,shower?.strength,canopyShade);
   buildParkStructures(island,surface);
   groundCover(island);
+  let updateMeadow;
   if(continuous){
-    meadowGrass(island,flight.gaps,lagoonClock,canopyShade);
+    updateMeadow=meadowGrass(island,flight.gaps,lagoonClock,canopyShade,interactive);
     lagoonHabitat(island,lagoonClock,footprintScale);
     if(!interactive)await buildReelUndergrowth(island,lagoonClock,shower.strength);
   }
@@ -1316,14 +1360,14 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     suspended.time.value = time;
     swim(time,Boolean(shot.submerged));
     animateSummit(time);
-    animateForest(time);
+    animateForest(time,camera);
     for(const {sprite,x} of clouds) sprite.position.x=x+time*2.1;
     for (const pose of animals) pose(time);
     renderer.render(scene,camera);
   }
   const chapters = [...flightChapters(),{name:'Saurian Safari front gate',start:flightDuration}];
   const sensorSamples=[[-.28,.19],[0,-.32],[.28,.13]];
-  function renderFlightPose(time,index,focus,pilot,wildlifeTime=time) {
+  function renderFlightPose(time,index,focus,pilot,wildlifeTime=time,drawLiveFrame) {
     const approachingGate=time>=flightDuration;
     let submerged;
     if(pilot){
@@ -1333,7 +1377,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
       camera.lookAt(pilot.target);
       submerged=camera.position.y<lagoon.y&&ellipse(camera.position.x/footprintScale,
         camera.position.z/footprintScale,lagoon.x,lagoon.z,lagoon.rx,lagoon.rz)<1;
-      deployLandingGear(fleet,pilot.ground?1:0);
+      deployLandingGear(fleet,pilot.gear);
       gate.pose(time,pilot.gateOpen?1:0);
     }else{
       submerged=!approachingGate&&flight.follow(time,camera,fleet.ship);
@@ -1364,11 +1408,16 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     scene.fog=lensFog;
     suspended.particles.visible=submerged;
     suspended.time.value=time;
-    animateForest(time);
+    animateForest(time,camera);
     animateSummit(time);
     for(const {sprite,x} of clouds) sprite.position.x=x+time*2.1;
     flight.pose(wildlifeTime,camera);
+    updateMeadow?.(camera);
     animateWake(time,wetLens);
+    if(drawLiveFrame){
+      drawLiveFrame(time,wetLens);
+      return;
+    }
     if(expose&&samples===sensorSamples.length){
       const [x,y]=sensorSamples[index];
       const projection=camera.projectionMatrix;
@@ -1424,16 +1473,36 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const liveExposure=interactive&&flight&&renderer.extensions.has('EXT_color_buffer_float')
     ?makeExposure(renderer,width,height,1,shutterSeconds,contactShadows,lagoon.y):null;
   let liveEffects=true;
+  let shadowTime=-Infinity;
+  const shadowAnchor=new THREE.Vector3();
+  if(interactive)renderer.shadowMap.autoUpdate=false;
+  function drawLiveFrame(time,wetLens){
+    if(renderer.shadowMap.enabled){
+      const now=performance.now();
+      if(now-shadowTime>=110||lightAnchor.distanceToSquared(shadowAnchor)>100){
+        renderer.shadowMap.needsUpdate=true;
+        shadowTime=now;
+        shadowAnchor.copy(lightAnchor);
+      }
+    }
+    // Only the submerged view needs the depth-based water scattering pass.
+    // On land the shared canopy and contact shadows stay in the scene.
+    if(liveExposure&&liveEffects&&wetLens>.001){
+      liveExposure(time,0,Infinity,(_time,_index,focus)=>{
+        focus(camera,wetLens);
+        renderer.render(scene,camera);
+      });
+    }else renderer.render(scene,camera);
+  }
   const live=interactive&&flight?{
     canvas:renderer.domElement,
     draw(time,pilot,wildlifeTime){
-      if(liveExposure&&liveEffects){
-        liveExposure(time,0,Infinity,(t,i,focus)=>renderFlightPose(t,i,focus,pilot,wildlifeTime));
-      }else renderFlightPose(time,0,undefined,pilot,wildlifeTime);
+      renderFlightPose(time,0,undefined,pilot,wildlifeTime,drawLiveFrame);
     },
     setEffects(enabled){
       liveEffects=enabled;
       renderer.shadowMap.enabled=enabled;
+      if(enabled)shadowTime=-Infinity;
     },
     nearby:()=>flight.nearby(camera.position),
     gate,

@@ -1,4 +1,5 @@
-import { clamp, ellipse, lagoon, landscape, mix, noise, riverPath, parkLandmarks, parkRoad, crossingEnds } from './island-geography.js';
+import { aviaryRoad, clamp, eastRoad, ellipse, frontGateSite, gateDriveway, lagoon, landscape, mix, noise,
+  riverPath, parkLandmarks, parkRoad, crossingEnds } from './island-geography.js';
 
 const bounds = { x: -760, z: -560, width: 1480, depth: 1017.5 };
 
@@ -88,8 +89,10 @@ export function paintIsland(canvas) {
   line(ctx, stream, 6, '#27574f');
   line(ctx, stream, 2.6, '#a4d1c0');
   caption(ctx, 'Northern volcano', -75, -357, '#eee1b9');
-  line(ctx,parkRoad,4.2,'#2b3125b3');
-  line(ctx,parkRoad,1.6,'#e5c688');
+  for(const road of [parkRoad,eastRoad,aviaryRoad,[...gateDriveway].reverse().concat([[frontGateSite.x,frontGateSite.z]])]){
+    line(ctx,road,4.2,'#2b3125b3');
+    line(ctx,road,1.6,'#e5c688');
+  }
   line(ctx,crossingEnds,3.4,'#b1b9a1');
   line(ctx,[[-279,218],[-231,210]],3.1,'#d7be8e');
   const offsets = { pier: [-52,18], station: [13,15], bridge: [61,-7] };

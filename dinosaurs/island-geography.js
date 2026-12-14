@@ -94,3 +94,34 @@ export const parkRoad = [
   [-68,48],[-42,31],[-6,25],[39,43],[70,58],[107,83],
 ];
 export const crossingEnds = [[107,83],[196,78]];
+export const frontGateSite={x:200,z:-240};
+export const gateDriveway=[[193.125,-240],[186.72,-240],[178.91,-235.31],[175,-225.16],[175,-215.78]];
+export const eastRoad=[
+  crossingEnds[1],[214,45],[220,-10],[221,-61],[224,-108],[222,-150],[207,-177],
+  [193,-190],[182,-204],gateDriveway.at(-1),
+];
+export const aviaryRoad=[[207,-177],[187,-181],[175,-192],[166,-207],[154,-221]];
+export const roadCurve=points=>new THREE.CatmullRomCurve3(points.map(([x,z])=>new THREE.Vector3(x,0,z)));
+
+const roadCells=new Map();
+const roadCellSize=12;
+for(const path of [parkRoad,eastRoad,aviaryRoad,gateDriveway]){
+  const curve=roadCurve(path);
+  for(const point of curve.getSpacedPoints(Math.ceil(curve.getLength()/2))){
+    const key=Math.floor(point.x/roadCellSize)+256*Math.floor(point.z/roadCellSize);
+    if(!roadCells.has(key))roadCells.set(key,[]);
+    roadCells.get(key).push(point);
+  }
+}
+
+export function nearParkRoad(x,z,clearance){
+  const cellX=Math.floor(x/roadCellSize),cellZ=Math.floor(z/roadCellSize);
+  const reach=Math.ceil(clearance/roadCellSize);
+  for(let row=cellZ-reach;row<=cellZ+reach;row++){
+    for(let col=cellX-reach;col<=cellX+reach;col++){
+      const points=roadCells.get(col+256*row);
+      if(points?.some(point=>(x-point.x)**2+(z-point.z)**2<clearance**2))return true;
+    }
+  }
+  return false;
+}

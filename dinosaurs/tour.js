@@ -3,6 +3,7 @@ import { createReel } from './island-reel-scene.js';
 import { islandFootprintScale } from './island-continuous-flight.js';
 import { reelGroundHeight } from './island-reel-walk.js';
 import { landingRideHeight } from './island-reel-landing.js';
+import { ellipse, lagoon, riverDistance, riverLevel } from './island-geography.js';
 import { animatedModels } from './animated-models.js';
 import { habitats } from './island-habitats.js';
 
@@ -21,7 +22,7 @@ const facts=fetch(new URL('./tour-fossils.json',import.meta.url)).then(response=
 const keys=new Set();
 const flightKeys=new Set(['w','a','s','d','q','e','arrowleft','arrowright','arrowup','arrowdown']);
 const forward=new Vector3(), right=new Vector3(), displacement=new Vector3();
-const state={position:new Vector3(),eye:new Vector3(),target:new Vector3(),heading:0,bank:0,ground:false,gateOpen:false};
+const state={position:new Vector3(),eye:new Vector3(),target:new Vector3(),heading:0,bank:0,ground:false,gateOpen:false,gear:0};
 const habitatFor=name=>habitats.find(habitat=>habitat.taxa.includes(name));
 let live,reel,piloting=false,stopped=false,loading=false,tourTime=21,renderTime=21,wildlifeTime=21;
 let yaw=0,pitch=.21,zoom=22,updated=0,lastFrame=0,nearbyKey='',drag;
@@ -132,6 +133,7 @@ function setPilot(value){
     displacement.subVectors(pose.eye,pose.position);
     state.gateOpen=arrived();
     state.ground=state.gateOpen;
+    state.gear=state.ground?1:0;
     yaw=state.ground?pose.heading-Math.PI/2:Math.atan2(displacement.x,displacement.z);
     pitch=MathUtils.clamp(Math.atan2(displacement.y,Math.hypot(displacement.x,displacement.z)),.04,1.04);
     zoom=MathUtils.clamp(displacement.length(),9,66);
@@ -148,14 +150,23 @@ function setPilot(value){
 function terrain(x,z){
   return reelGroundHeight(x/islandFootprintScale,z/islandFootprintScale);
 }
+function drivingSurface(x,z){
+  const gate=live.gate;
+  const approach=x-gate.x;
+  const apron=(1-MathUtils.smoothstep(Math.abs(z-gate.z),8.2,10))*
+    MathUtils.smoothstep(approach,-20,-8.8)*(1-MathUtils.smoothstep(approach,37,44));
+  return MathUtils.lerp(terrain(x,z),gate.y,apron);
+}
+function setGround(ground){
+  state.ground=ground;
+  byId('mode').textContent=ground?'Ground driving':'Manual flight';
+}
 function control(key,direction){
   if(direction)keys.add(key);else keys.delete(key);
 }
 function fly(dt){
-  if(state.ground&&keys.has('e')){
-    state.ground=false;
-    byId('mode').textContent='Manual flight';
-  }
+  const climbing=keys.has('e'), descending=keys.has('q')&&!climbing;
+  if(state.ground&&climbing)setGround(false);
   yaw+=((keys.has('arrowleft')?1:0)-(keys.has('arrowright')?1:0))*dt*1.5;
   pitch=MathUtils.clamp(pitch+((keys.has('arrowup')?1:0)-(keys.has('arrowdown')?1:0))*dt,.04,1.12);
   forward.set(-Math.sin(yaw),0,-Math.cos(yaw));
@@ -174,22 +185,34 @@ function fly(dt){
     const nextX=state.position.x+displacement.x*distance;
     const nextZ=state.position.z+displacement.z*distance;
     if(state.ground&&state.position.x>=live.gate.x+4&&nextX<live.gate.x+4&&
-      Math.abs(nextZ-live.gate.z)>3.8&&Math.abs(nextZ-live.gate.z)<60){
+      (!state.gateOpen||Math.abs(nextZ-live.gate.z)>3.8)&&Math.abs(nextZ-live.gate.z)<60){
       state.position.z=nextZ;
     }else state.position.addScaledVector(displacement,distance);
   }else state.bank=MathUtils.lerp(state.bank,0,dt*4);
-  state.position.y+=((keys.has('e')?1:0)-(keys.has('q')?1:0))*dt*20;
+  state.position.y+=(Number(climbing)-Number(descending))*dt*20;
   state.position.x=MathUtils.clamp(state.position.x,-710,710);
   state.position.z=MathUtils.clamp(state.position.z,-710,710);
-  const floor=Math.max(...[[0,0],[-6,0],[6,0],[0,-6],[0,6]].map(([x,z])=>
-    terrain(state.position.x+x,state.position.z+z)));
+  const {x,z}=state.position;
+  const floor=drivingSurface(x,z);
+  const high=Math.max(floor,...[[3,0],[-3,0],[0,3],[0,-3]].map(([dx,dz])=>drivingSurface(x+dx,z+dz)));
+  const islandX=x/islandFootprintScale,islandZ=z/islandFootprintScale;
+  const wet=floor<.45||
+    (floor<lagoon.y+.22&&ellipse(islandX,islandZ,lagoon.x,lagoon.z,lagoon.rx,lagoon.rz)<1.2)||
+    (floor<riverLevel(islandZ)+.22&&riverDistance(islandX,islandZ,11)<11);
+  const canLand=!wet&&high-floor<.85;
+  const touchdown=floor+landingRideHeight;
+  if(state.ground&&wet)setGround(false);
+  if(!state.ground&&descending&&canLand&&state.position.y<=touchdown)setGround(true);
   if(state.ground){
-    const {x,z,y}=live.gate;
-    const approach=state.position.x-x;
-    const apron=(1-MathUtils.smoothstep(Math.abs(state.position.z-z),8.2,10))*
-      MathUtils.smoothstep(approach,-20,-8.8)*(1-MathUtils.smoothstep(approach,37,44));
-    state.position.y=MathUtils.lerp(terrain(state.position.x,state.position.z),y,apron)+landingRideHeight;
-  }else state.position.y=MathUtils.clamp(state.position.y,Math.max(floor+4.3,3),430);
+    state.position.y=touchdown;
+    state.bank=0;
+    state.gear=1;
+  }else{
+    const clearance=canLand&&(descending||state.gear>0)?touchdown:Math.max(high+4.3,3);
+    state.position.y=MathUtils.clamp(state.position.y,clearance,430);
+    state.gear=canLand&&(descending||state.gear>0)?
+      1-MathUtils.smoothstep(state.position.y-touchdown,1.9,5.4):0;
+  }
   state.eye.copy(state.position).addScaledVector(forward,-zoom*Math.cos(pitch));
   state.eye.y=Math.max(state.eye.y+zoom*Math.sin(pitch),terrain(state.eye.x,state.eye.z)+2);
   state.target.copy(state.position).addScaledVector(forward,4.5);

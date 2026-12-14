@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.js';
-import { crossingEnds, parkLandmarks, parkRoad } from './island-geography.js';
+import { aviaryRoad, crossingEnds, eastRoad, frontGateSite, gateDriveway, parkLandmarks, parkRoad, roadCurve } from './island-geography.js';
+export { frontGateSite };
 import { reelGroundHeight } from './island-reel-walk.js';
 
 const material = (color, roughness=.8, metalness=0) => new THREE.MeshStandardMaterial({color,roughness,metalness});
@@ -41,17 +42,24 @@ function beam(parent, [ax,ay,az], [bx,by,bz], radius, coat, round=false) {
 
 function road(scene,detail) {
   const points=[], indices=[], uvs=[];
-  const route=new THREE.CatmullRomCurve3(parkRoad.map(([x,z])=>new THREE.Vector3(x,0,z)));
-  for(let i=0;i<=225;i++){
-    const point=route.getPoint(i/225);
-    const tangent=route.getTangent(i/225);
-    for(const side of [-1,1]){
-      const x=point.x+tangent.z*3*side, z=point.z-tangent.x*3*side;
-      points.push(x,reelGroundHeight(x,z)+.12,z);
-      uvs.push((side+1)*.5,i/225);
+  for(const path of [parkRoad,eastRoad,aviaryRoad]){
+    const route=roadCurve(path);
+    const steps=Math.ceil(route.getLength()/1.1);
+    const first=points.length/3;
+    const columns=5;
+    for(let i=0;i<=steps;i++){
+      const point=route.getPointAt(i/steps);
+      const tangent=route.getTangentAt(i/steps);
+      for(let j=0;j<columns;j++){
+        const across=j/(columns-1);
+        const offset=(across-.5)*(path===aviaryRoad?4.7:6);
+        const x=point.x+tangent.z*offset, z=point.z-tangent.x*offset;
+        points.push(x,reelGroundHeight(x,z)+.17,z);
+        uvs.push(across,i/steps);
+        const index=first+i*columns+j;
+        if(i&&j)indices.push(index-columns-1,index-columns,index-1,index-columns,index,index-1);
+      }
     }
-    const index=i*2;
-    if(i) indices.push(index-2,index-1,index,index-1,index+1,index);
   }
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
@@ -254,8 +262,6 @@ export function buildParkStructures(scene,detail) {
   pier(scene);
 }
 
-export const frontGateSite = {x:200,z:-240};
-
 export function buildFrontGate(scene, footprint, detail) {
   const root=new THREE.Group();
   root.name='Saurian Safari front gate';
@@ -279,11 +285,8 @@ export function buildFrontGate(scene, footprint, detail) {
   const iron=material(0x33302b,.55,.55);
   box(root,0,-3,14.5,19,5.6,47,cap);
   box(root,0,-.095,14.5,18.85,.19,46.8,apron);
-  const access=new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0,0,-8.8),new THREE.Vector3(0,0,-17),
-    new THREE.Vector3(6,0,-27),new THREE.Vector3(19,0,-32),
-    new THREE.Vector3(31,0,-32),
-  ]);
+  const access=new THREE.CatmullRomCurve3(gateDriveway.map(([px,pz])=>
+    new THREE.Vector3((frontGateSite.z-pz)*footprint,0,(px-frontGateSite.x)*footprint)));
   const roadPoints=[], roadIndices=[];
   for(let i=0;i<=60;i++){
     const u=i/60;

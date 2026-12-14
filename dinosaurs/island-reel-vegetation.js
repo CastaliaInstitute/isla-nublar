@@ -1,7 +1,7 @@
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { reelGroundHeight } from './island-reel-walk.js';
 import * as THREE from '../vendor/three.module.js';
-import { ellipse, hash, lagoon, landscape, noise, riverDistance, smooth, terrainSize } from './island-geography.js';
+import { ellipse, hash, lagoon, landscape, nearParkRoad, noise, riverDistance, smooth, terrainSize } from './island-geography.js';
 
 const turn = Math.PI * 2;
 const colors = new THREE.Color();
@@ -70,7 +70,7 @@ function geometryFromPoints(positions, colors) {
   return geometry;
 }
 
-function crownTemplate(kind,interactive) {
+function crownTemplate(kind,interactive,distant=false) {
   const positions=[], shades=[];
   const form=kind%3;
   const spread=[1.04,.80,1.29][form], height=[.80,1.18,.70][form];
@@ -103,7 +103,7 @@ function crownTemplate(kind,interactive) {
       twig.z+=Math.sin(azimuth+side*1.19)*forkLength;
       twig.y+=.07+.17*hash(index,162+kind);
       if(cluster<3)branchPoints.push(fork.clone(),twig.clone());
-      for(let leaflet=0;leaflet<(interactive?6:11);leaflet++){
+      for(let leaflet=0;leaflet<(distant?3:interactive?6:11);leaflet++){
         const i=index*11+leaflet;
         const u=.35+.78*hash(i,kind+51);
         const phi=leaflet*2.399963+branch;
@@ -116,7 +116,7 @@ function crownTemplate(kind,interactive) {
         const heading=phi*.76+azimuth*.24;
         axis.set(Math.cos(heading),.62*(hash(i,162)-.3),Math.sin(heading)).normalize();
         cross.set(-axis.z,.43*(2*hash(i,133)-1),axis.x).normalize();
-        const length=(.109+.154*hash(i,81))*(interactive?1.22:1);
+        const length=(.109+.154*hash(i,81))*(distant?1.72:interactive?1.22:1);
         const width=length*(.19+.16*hash(i,46));
         shoulder.copy(leafBase).addScaledVector(axis,length*.32);
         const lowerLeft=shoulder.clone().addScaledVector(cross,width);
@@ -130,6 +130,11 @@ function crownTemplate(kind,interactive) {
         const tip=leafBase.clone().addScaledVector(axis,length);
         tip.y-=length*.12;
         const light=.52+.35*hash(i,238)+level*.18;
+        if(distant){
+          triangle(leafBase,lowerLeft,tip,light);
+          triangle(leafBase,tip,lowerRight,light*.89);
+          continue;
+        }
         triangle(leafBase,lowerLeft,mid,light*.91);
         triangle(lowerLeft,upperLeft,mid,light);
         triangle(upperLeft,tip,mid,light*.96);
@@ -286,7 +291,7 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
     const y=landscape(x,z);
     const wetness=noise(x*.019+32,z*.019);
     if(y<8.8 || y>107 || riverDistance(x,z)<17 || ellipse(x,z,lagoon.x,lagoon.z,121,91)<1
-      || gaps.some(gap=>ellipse(x,z,...gap)<1) || wetness<.18) continue;
+      || gaps.some(gap=>ellipse(x,z,...gap)<1) || wetness<.18 || nearParkRoad(x,z,6.5)) continue;
     const kind=Math.floor(hash(i,719)*templateCount), index=indices[kind];
     if(index>=capacity) continue;
     const bulk=1.8+hash(i,41)**1.40*5.15;
@@ -314,16 +319,21 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
   trunks.castShadow=true;
   trunks.receiveShadow=true;
   const forestMeshes=[...branches,...crowns,trunks];
+  const distantGroves=[];
+  const groveCenter=new THREE.Vector3();
   if(interactive){
     // Give each grove its own bounds so the renderer can omit trees outside
     // the camera and shadow frusta on both passes.
     const matrix=new THREE.Matrix4();
     const tint=new THREE.Color();
+    const distantCrowns=templates.map((_,kind)=>crownTemplate(kind,true,true).foliage);
     for(const source of forestMeshes){
+      const distant=distantCrowns[crowns.indexOf(source)];
       const groves=new Map();
       for(let i=0;i<source.count;i++){
         source.getMatrixAt(i,matrix);
-        const key=Math.floor(matrix.elements[12]/148)+','+Math.floor(matrix.elements[14]/148);
+        const groupSize=distant?72:148;
+        const key=Math.floor(matrix.elements[12]/groupSize)+','+Math.floor(matrix.elements[14]/groupSize);
         if(!groves.has(key))groves.set(key,[]);
         groves.get(key).push(i);
       }
@@ -340,6 +350,10 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
         grove.castShadow=source.castShadow;
         grove.receiveShadow=source.receiveShadow;
         grove.computeBoundingSphere();
+        if(distant){
+          grove.boundingSphere.radius+=3;
+          distantGroves.push({grove,near:source.geometry,distant});
+        }
         scene.add(grove);
       }
       source.dispose();
@@ -364,7 +378,7 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
     const z=rightBank ? -100+hash(i,5)*305 : lagoon.z+Math.sin(angle)*lagoon.rz*ring;
     const y=landscape(x,z);
     const stream=riverDistance(x,z);
-    if(y<13.6 || y>29 || stream<15 || (rightBank && stream>24) || gaps.some(gap=>ellipse(x,z,...gap)<.63)) continue;
+    if(y<13.6 || y>29 || stream<15 || (rightBank && stream>24) || gaps.some(gap=>ellipse(x,z,...gap)<.63)||nearParkRoad(x,z,4.8)) continue;
     const variant=i%2;
     const height=5.2+hash(i,148)*6.4;
     canopyShade?.add(x,z,height*.65,y+height*1.25);
@@ -384,7 +398,17 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
   });
   scene.add(palmTrees,...palmCrowns);
   canopyShade?.finish();
-  return time=>{clock.value=time;};
+  return (time,camera)=>{
+    clock.value=time;
+    if(!camera)return;
+    const scale=scene.matrixWorld.getMaxScaleOnAxis();
+    for(const {grove,near,distant} of distantGroves){
+      const {center,radius}=grove.boundingSphere;
+      const distance=camera.position.distanceTo(groveCenter.copy(center).applyMatrix4(scene.matrixWorld))-radius*scale;
+      const threshold=grove.geometry===near?145:125;
+      grove.geometry=distance>threshold?distant:near;
+    }
+  };
 }
 
 
@@ -421,7 +445,7 @@ export async function buildReelUndergrowth(scene,clock,rain) {
     const x=transect===0?-346+hash(i,13)*263:transect===1?-90+hash(i,28)*301:78+hash(i,59)*139;
     const z=transect===0?-95+hash(i,83)*196:transect===1?-203+hash(i,47)*208:7+hash(i,112)*171;
     const y=reelGroundHeight(x,z);
-    if(y<14||y>53||riverDistance(x,z)<14||
+    if(y<14||y>53||riverDistance(x,z)<14||nearParkRoad(x,z,4.6)||
       ellipse(x,z,lagoon.x,lagoon.z,lagoon.rx*1.15,lagoon.rz*1.16)<1||
       noise(x*.062,z*.063)<.53||accepted.some(([xx,zz])=>(x-xx)**2+(z-zz)**2<1.2**2))continue;
     const {mesh,center,height}=variants[Math.floor(hash(i,134)*variants.length)];
