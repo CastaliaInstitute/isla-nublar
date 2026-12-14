@@ -7,6 +7,13 @@ export const lagoon = { x: -20, z: 123, rx: 99, rz: 70, y: 13 };
 const river = [[131,-204],[163,-147],[143,-99],[174,-45],[152,11],[174,56],[136,108],[185,171],[214,231],[264,274]];
 export const riverPath = new THREE.CatmullRomCurve3(river.map(([x,z]) => new THREE.Vector3(x,0,z)));
 const riverBanks = riverPath.getPoints(52).map(({x,z}) => [x,z]);
+const riverSegments=riverBanks.slice(1).map(([bx,bz],i)=>{
+  const [x,z]=riverBanks[i], dx=bx-x, dz=bz-z;
+  return {x,z,dx,dz,inverseLength:1/(dx*dx+dz*dz)};
+});
+const riverBounds=riverBanks.reduce(([left,right,top,bottom],[x,z])=>
+  [Math.min(left,x),Math.max(right,x),Math.min(top,z),Math.max(bottom,z)],
+  [Infinity,-Infinity,Infinity,-Infinity]);
 export const riverLevel = z => 7.3 + (270-z)*.025;
 const fract = value => value - Math.floor(value);
 export const hash = (x, y) => fract(Math.sin(x * 117.7 + y * 317.1) * 43758.5453);
@@ -23,15 +30,17 @@ export function ellipse(x, z, cx, cz, rx, rz) {
   return Math.hypot((x - cx) / rx, (z - cz) / rz);
 }
 
-export function riverDistance(x, z) {
-  let closest = Infinity;
-  for (let i = 1; i < riverBanks.length; i++) {
-    const [ax, az] = riverBanks[i - 1], [bx, bz] = riverBanks[i];
-    const dx = bx - ax, dz = bz - az;
-    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-    closest = Math.min(closest, Math.hypot(x - ax - t * dx, z - az - t * dz));
+export function riverDistance(x,z,limit=Infinity) {
+  const [left,right,top,bottom]=riverBounds;
+  if(x<left-limit||x>right+limit||z<top-limit||z>bottom+limit)return limit;
+  let closest=limit*limit;
+  for(const {x:ax,z:az,dx,dz,inverseLength} of riverSegments){
+    const offsetX=x-ax, offsetZ=z-az;
+    const t=clamp((offsetX*dx+offsetZ*dz)*inverseLength,0,1);
+    const lateral=offsetX-t*dx, longitudinal=offsetZ-t*dz;
+    closest=Math.min(closest,lateral*lateral+longitudinal*longitudinal);
   }
-  return closest;
+  return Math.sqrt(closest);
 }
 
 export function landscape(x, z) {
@@ -65,7 +74,7 @@ export function landscape(x, z) {
   const lake = ellipse(x, z, lagoon.x, lagoon.z, lagoon.rx, lagoon.rz)
     + .13 * (noise(x*.032,z*.032) - .5);
   if (lake < 1.23) height = mix(lagoon.y - 7 + lake ** 2 * 3, height, smooth(lake, .87, 1.23));
-  const stream = riverDistance(x, z);
+  const stream = riverDistance(x,z,27);
   if (stream < 27) {
     const width=6.7+1.8*noise(z*.034,6.1);
     const bed=riverLevel(z)+(stream-width)*.36;

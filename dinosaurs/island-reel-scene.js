@@ -275,7 +275,11 @@ function makeTerrain(scene,photographs,waterClock,footprintScale,rainStrength,ca
   geometry.computeVertexNormals();
   const terrain = new THREE.Mesh(geometry, surface(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .91 }), 2.4, .81));
   terrain.name='Island terrain';
-  if(photographs)photographTerrain(terrain.material,photographs,footprintScale,rainStrength);
+  const setPhotographs=photos=>{
+    photographTerrain(terrain.material,photos,footprintScale,rainStrength);
+    terrain.material.needsUpdate=true;
+  };
+  if(photographs)setPhotographs(photographs);
   if(waterClock)addLagoonLight(terrain.material,waterClock,footprintScale,lagoon);
   canopyShade?.apply(terrain.material);
   terrain.receiveShadow = true;
@@ -283,7 +287,7 @@ function makeTerrain(scene,photographs,waterClock,footprintScale,rainStrength,ca
   const texture = new THREE.DataTexture(depth, terrainSegments + 1, terrainSegments + 1, THREE.RedFormat);
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
-  return texture;
+  return {texture,setPhotographs};
 }
 
 function volcanoDebris(scene,flight,footprintScale,photographs) {
@@ -481,7 +485,7 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
     ocean: { value: new THREE.Color('#287884') },
     sky: { value: new THREE.Color('#b4d8d8') }, mist: { value: new THREE.Color('#a8c8cc') },
     skyPhoto:{value:daylight?.lighting??null},skyRotation:{value:daylight?.rotation??0},
-    usePhoto:{value:daylight?1:0}, sunDirection:{value:daylight?.direction??new THREE.Vector3(-.55,.65,.50).normalize()} };
+    usePhoto:{value:daylight?1:0}, useSand:{value:sand.value?1:0}, sunDirection:{value:daylight?.direction??new THREE.Vector3(-.55,.65,.50).normalize()} };
   const waveHeight=`
     float lagoonHeight(vec2 p,float t) {
       return .072*sin(dot(p,vec2(.34,.53))-t*1.77)
@@ -504,7 +508,7 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
       uniform float time, terrainSize, terrainGrid, submerged, lagoonWaves, riverWater, rainStrength;
       ${waveHeight}
       uniform sampler2D terrainDepth, skyPhoto, sand;
-      uniform float skyRotation, usePhoto;
+      uniform float skyRotation, usePhoto, useSand;
       uniform vec3 ocean, sky, mist, sunDirection;
       varying vec3 world;
       float rippleHash(vec2 p) {
@@ -569,7 +573,7 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
           vec3 mud=vec3(.127,.097,.049)*(.72+.46*rippleNoise(p*.44));
           vec3 silt=vec3(.048,.080,.059);
           bottom=mix(mud,silt,1.-exp(-depth*1.65));
-        }else if(usePhoto>.5&&onChart>.5&&submerged<.99&&depth<9.){
+        }else if(useSand>.5&&onChart>.5&&submerged<.99&&depth<9.){
           // Trace the first underwater segment to the estimated bed.
           vec3 transmitted=refract(-v,n,1./1.333);
           float travel=depth/max(.43,-transmitted.y);
@@ -692,10 +696,21 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
   riverMaterial.uniforms={...uniforms,riverWater:{value:1}};
   const stream = new THREE.Mesh(ribbon, riverMaterial);
   scene.add(stream);
-  return { time: uniforms.time, submerged: lagoonMaterial.uniforms.submerged, lagoonMaterial };
+  return { time: uniforms.time, submerged: lagoonMaterial.uniforms.submerged, lagoonMaterial,
+    setDaylight({lighting,rotation,direction}){
+      uniforms.skyPhoto.value=lighting;
+      uniforms.skyRotation.value=rotation;
+      uniforms.sunDirection.value=direction;
+      uniforms.usePhoto.value=1;
+    },
+    setSand(texture){
+      uniforms.sand.value=texture;
+      uniforms.useSand.value=1;
+    },
+  };
 }
 
-async function photographicDaylight(scene,interactive) {
+async function photographicDaylight(interactive) {
   const load=(file)=>new HDRLoader().loadAsync(new URL('./reel-materials/'+file,import.meta.url).href);
   const [sky,lighting]=await Promise.all([
     load(interactive?'partly-cloudy-live.hdr':'partly-cloudy-sky.hdr'),load('partly-cloudy-lighting.hdr'),
@@ -723,14 +738,17 @@ async function photographicDaylight(scene,interactive) {
     texture.wrapS=THREE.RepeatWrapping;
     texture.needsUpdate=true;
   }
+  return {sky,lighting,rotation,direction};
+}
+
+function setPhotographicDaylight(scene,{sky,lighting,rotation},fog=scene.fog) {
   scene.environment=lighting;
   scene.environmentRotation.y=rotation;
   scene.environmentIntensity=.74;
   scene.background=sky;
   scene.backgroundRotation.y=rotation;
   scene.backgroundIntensity=1.14;
-  scene.fog.color.set('#a2b8c0');
-  return {lighting,rotation,direction};
+  fog.color.set('#a2b8c0');
 }
 
 function skyEnvironment(scene) {
@@ -773,6 +791,12 @@ function skyEnvironment(scene) {
     }));
   dome.renderOrder = -20;
   scene.add(dome);
+  return ()=>{
+    scene.remove(dome);
+    dome.geometry.dispose();
+    dome.material.dispose();
+    texture.dispose();
+  };
 }
 
 function summitVapour(scene,detailed=false) {
@@ -1151,10 +1175,12 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     console.warn('Optional tour scenery could not load:',error);
     return null;
   }):promise;
-  const [daylight,photographs]=continuous?await Promise.all([
-    optional(photographicDaylight(scene,interactive)),optional(terrainPhotographs(interactive)),
-  ]):[null,null];
-  if(!daylight)skyEnvironment(scene);
+  const daylightLoading=continuous?optional(photographicDaylight(interactive)):null;
+  const photographsLoading=continuous?optional(terrainPhotographs(interactive)):null;
+  const [daylight,photographs]=continuous&&!interactive?
+    await Promise.all([daylightLoading,photographsLoading]):[null,null];
+  const removeFallbackSky=daylight?null:skyEnvironment(scene);
+  if(daylight)setPhotographicDaylight(scene,daylight);
   const skyFill=new THREE.HemisphereLight('#d6e5ff','#8a7957',continuous?.65:1.52);
   scene.add(skyFill);
   const sun = new THREE.DirectionalLight(continuous?'#fff0da':'#ffe0ae',continuous?3.1:2.15);
@@ -1191,9 +1217,9 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const island = new THREE.Group();
   island.scale.set(footprintScale,1,footprintScale);
   scene.add(island);
-  const terrainDepth=makeTerrain(island,photographs,continuous?lagoonClock:null,footprintScale,shower?.strength,canopyShade);
+  const terrain=makeTerrain(island,photographs,continuous?lagoonClock:null,footprintScale,shower?.strength,canopyShade);
   if(flight&&photographs)volcanoDebris(island,flight,footprintScale,photographs);
-  const waves = water(island, terrainDepth,footprintScale,continuous,daylight,shower?.strength,photographs?.lagoonSand);
+  const waves = water(island,terrain.texture,footprintScale,continuous,daylight,shower?.strength,photographs?.lagoonSand);
   const gate=flight?buildFrontGate(scene,footprintScale,surface):null;
   const forestGaps=flight?[...flight.gaps,[frontGateSite.x+8,frontGateSite.z,38,17]]:[];
   const animateForest = buildReelForest(island,surface,forestGaps,interactive,shower?.strength,canopyShade);
@@ -1202,10 +1228,9 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   if(continuous){
     meadowGrass(island,flight.gaps,lagoonClock,canopyShade);
     lagoonHabitat(island,lagoonClock,footprintScale);
-    const undergrowth=optional(buildReelUndergrowth(island,lagoonClock,shower.strength));
-    if(!interactive)await undergrowth;
+    if(!interactive)await buildReelUndergrowth(island,lagoonClock,shower.strength);
   }
-  const clouds = daylight?[]:cloudField(scene);
+  const clouds = daylight||interactive?[]:cloudField(scene);
   const animateSummit=summitVapour(island,continuous);
   const fleet=createAluminumSaucer({reelDetail:continuous?fitSaucerReelDetail:null});
   fleet.setPaint('sand-beige');
@@ -1236,6 +1261,28 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const suspended = lagoonParticles(island);
   const animateWake=flight?propellerWake(scene,flight):null;
   const airFog = scene.fog;
+  if(continuous&&interactive){
+    // Let the first frame paint before installing the high-detail scenery.
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const installDaylight=daylightLoading.then(photo=>{
+        if(!photo)return;
+        setPhotographicDaylight(scene,photo,airFog);
+        removeFallbackSky();
+        waves.setDaylight(photo);
+        sunOffset.copy(photo.direction).multiplyScalar(495);
+        sunHorizontal.crossVectors(THREE.Object3D.DEFAULT_UP,sunOffset).normalize();
+        sunVertical.crossVectors(sunOffset,sunHorizontal).normalize();
+      });
+      const installTerrain=photographsLoading.then(textures=>{
+        if(!textures)return;
+        terrain.setPhotographs(textures);
+        waves.setSand(textures.lagoonSand.value);
+        volcanoDebris(island,flight,footprintScale,textures);
+      });
+      optional(Promise.all([optional(installDaylight),optional(installTerrain)]).then(()=>
+        buildReelUndergrowth(island,lagoonClock,shower.strength)));
+    }));
+  }
   const waterFog = new THREE.FogExp2(continuous?'#2a6a60':'#3a7973',continuous?.029:.048);
   const lensFog=airFog.clone();
   const rainFog=new THREE.Color('#7e9197');
@@ -1286,7 +1333,8 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
       camera.lookAt(pilot.target);
       submerged=camera.position.y<lagoon.y&&ellipse(camera.position.x/footprintScale,
         camera.position.z/footprintScale,lagoon.x,lagoon.z,lagoon.rx,lagoon.rz)<1;
-      deployLandingGear(fleet,0);
+      deployLandingGear(fleet,pilot.ground?1:0);
+      gate.pose(time,pilot.gateOpen?1:0);
     }else{
       submerged=!approachingGate&&flight.follow(time,camera,fleet.ship);
       deployLandingGear(fleet,approachingGate?landing(time,camera,fleet.ship):0);
@@ -1388,6 +1436,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
       renderer.shadowMap.enabled=enabled;
     },
     nearby:()=>flight.nearby(camera.position),
+    gate,
     pose:()=>({position:fleet.ship.position.clone(),eye:camera.position.clone(),heading:fleet.ship.rotation.y}),
     resize(w,h){
       renderer.setSize(w,h,false);

@@ -312,17 +312,18 @@ export function buildFrontGate(scene, footprint, detail) {
       block.rotation.y=side*.024;
     }
     box(root,side*7.95,12.77,-.1,2.24,.46,2.32,cap);
-    let previous=[side*9.65,.9,-.43];
+    let previous=[side*8.9,0,-.43];
+    const height=8;
+    const cables=[.65,1.5,2.35,3.2,4.05,4.9,5.75,6.6,7.55];
     for(let i=0;i<14;i++){
       const px=side*(11+i*3.15);
       const pz=-.43+Math.max(0,i-5)*(side<0?3.65:-1.20);
       const terrain=reelGroundHeight((x+pz)/footprint,(z-px)/footprint)-deck;
       const y=terrain;
-      const height=4.5;
-      box(root,px,y+height*.5,pz,.26,height,.34,iron);
-      for(const h of [.9,1.7,2.5,3.3,4.15]){
+      box(root,px,y+height*.5,pz,.32,height,.41,iron);
+      for(const h of cables){
         beam(root,[previous[0],previous[1]+h,previous[2]],[px,y+h,pz],.038,iron,true);
-        box(root,px,y+h,pz+.16,.36,.14,.18,fascia);
+        box(root,px,y+h,pz+.20,.40,.14,.18,fascia);
       }
       previous=[px,y,pz];
     }

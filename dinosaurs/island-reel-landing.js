@@ -4,7 +4,8 @@ import { reelGroundHeight } from './island-reel-walk.js';
 export const landingDuration=26;
 export const touchdownTime=21.4;
 const offshoreTurn=10.8, arrival=16, doorsStart=22.05;
-const wheelDrop=1.16;
+export const landingRideHeight=1.16*2.05;
+const wheelDrop=landingRideHeight/2.05;
 
 function interpolate(out,a,b,va,vb,t,duration){
   const u=MathUtils.clamp(t/duration,0,1), u2=u*u, u3=u2*u;
@@ -26,7 +27,7 @@ export function makeGateLanding(gate, approach, start, footprint) {
   const initialVelocity=initial.clone().sub(previousShip).multiplyScalar(1/.08);
   const offsetVelocity=camera.position.clone().sub(previousCamera).multiplyScalar(1/.08).sub(initialVelocity);
   const initialAim=camera.getWorldDirection(new Vector3()).multiplyScalar(initialOffset.length()+12).add(initialOffset);
-  const touchdownPoint=new Vector3(gate.x+19,gate.y+wheelDrop*2.05,gate.z);
+  const touchdownPoint=new Vector3(gate.x+19,gate.y+landingRideHeight,gate.z);
   const turn=new Vector3(gate.x+78,gate.y+69,gate.z-54);
   const turnVelocity=new Vector3(6,-11,13.5);
   const entry=new Vector3(gate.x+63,gate.y+23,gate.z);

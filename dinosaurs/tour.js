@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from '../vendor/three.module.js';
 import { createReel } from './island-reel-scene.js';
 import { islandFootprintScale } from './island-continuous-flight.js';
 import { reelGroundHeight } from './island-reel-walk.js';
+import { landingRideHeight } from './island-reel-landing.js';
 import { animatedModels } from './animated-models.js';
 import { habitats } from './island-habitats.js';
 
@@ -20,7 +21,7 @@ const facts=fetch(new URL('./tour-fossils.json',import.meta.url)).then(response=
 const keys=new Set();
 const flightKeys=new Set(['w','a','s','d','q','e','arrowleft','arrowright','arrowup','arrowdown']);
 const forward=new Vector3(), right=new Vector3(), displacement=new Vector3();
-const state={position:new Vector3(),eye:new Vector3(),target:new Vector3(),heading:0,bank:0};
+const state={position:new Vector3(),eye:new Vector3(),target:new Vector3(),heading:0,bank:0,ground:false,gateOpen:false};
 const habitatFor=name=>habitats.find(habitat=>habitat.taxa.includes(name));
 let live,reel,piloting=false,stopped=false,loading=false,tourTime=21,renderTime=21,wildlifeTime=21;
 let yaw=0,pitch=.21,zoom=22,updated=0,lastFrame=0,nearbyKey='',drag;
@@ -120,6 +121,8 @@ function showAnimal(name){
   });
 }
 
+const arrived=()=>tourTime>=reel.duration;
+
 function setPilot(value){
   if(value&&!piloting){
     const pose=live.pose();
@@ -127,15 +130,19 @@ function setPilot(value){
     state.eye.copy(pose.eye);
     state.heading=pose.heading;
     displacement.subVectors(pose.eye,pose.position);
-    yaw=Math.atan2(displacement.x,displacement.z);
+    state.gateOpen=arrived();
+    state.ground=state.gateOpen;
+    yaw=state.ground?pose.heading-Math.PI/2:Math.atan2(displacement.x,displacement.z);
     pitch=MathUtils.clamp(Math.atan2(displacement.y,Math.hypot(displacement.x,displacement.z)),.04,1.04);
     zoom=MathUtils.clamp(displacement.length(),9,66);
   }
   piloting=value;
-  pilotButton.textContent=value?'Resume guided flight':'Take controls';
-  pause.hidden=value;
+  pilotButton.textContent=value?(arrived()?'Return to landing':'Resume guided flight')
+    :arrived()?'Drive in':'Take controls';
+  pause.hidden=value||arrived();
   byId('touch').hidden=!value;
-  byId('mode').textContent=value?'Manual flight':'Guided flight';
+  byId('mode').textContent=value?(state.ground?'Ground driving':'Manual flight')
+    :arrived()?'Landed at the front gate':'Guided flight';
   updated=0;
 }
 function terrain(x,z){
@@ -145,6 +152,10 @@ function control(key,direction){
   if(direction)keys.add(key);else keys.delete(key);
 }
 function fly(dt){
+  if(state.ground&&keys.has('e')){
+    state.ground=false;
+    byId('mode').textContent='Manual flight';
+  }
   yaw+=((keys.has('arrowleft')?1:0)-(keys.has('arrowright')?1:0))*dt*1.5;
   pitch=MathUtils.clamp(pitch+((keys.has('arrowup')?1:0)-(keys.has('arrowdown')?1:0))*dt,.04,1.12);
   forward.set(-Math.sin(yaw),0,-Math.cos(yaw));
@@ -158,15 +169,27 @@ function fly(dt){
     const heading=Math.atan2(-displacement.z,displacement.x);
     const turn=Math.atan2(Math.sin(heading-state.heading),Math.cos(heading-state.heading));
     state.heading+=turn*Math.min(1,dt*5.5);
-    state.bank=MathUtils.lerp(state.bank,-turn*.22,dt*4);
-    state.position.addScaledVector(displacement,dt*(keys.has('shift')?76:39));
+    state.bank=MathUtils.lerp(state.bank,state.ground?0:-turn*.22,dt*4);
+    const distance=dt*(state.ground?8:keys.has('shift')?76:39);
+    const nextX=state.position.x+displacement.x*distance;
+    const nextZ=state.position.z+displacement.z*distance;
+    if(state.ground&&state.position.x>=live.gate.x+4&&nextX<live.gate.x+4&&
+      Math.abs(nextZ-live.gate.z)>3.8&&Math.abs(nextZ-live.gate.z)<60){
+      state.position.z=nextZ;
+    }else state.position.addScaledVector(displacement,distance);
   }else state.bank=MathUtils.lerp(state.bank,0,dt*4);
   state.position.y+=((keys.has('e')?1:0)-(keys.has('q')?1:0))*dt*20;
   state.position.x=MathUtils.clamp(state.position.x,-710,710);
   state.position.z=MathUtils.clamp(state.position.z,-710,710);
   const floor=Math.max(...[[0,0],[-6,0],[6,0],[0,-6],[0,6]].map(([x,z])=>
     terrain(state.position.x+x,state.position.z+z)));
-  state.position.y=MathUtils.clamp(state.position.y,Math.max(floor+4.3,3),430);
+  if(state.ground){
+    const {x,z,y}=live.gate;
+    const approach=state.position.x-x;
+    const apron=(1-MathUtils.smoothstep(Math.abs(state.position.z-z),8.2,10))*
+      MathUtils.smoothstep(approach,-20,-8.8)*(1-MathUtils.smoothstep(approach,37,44));
+    state.position.y=MathUtils.lerp(terrain(state.position.x,state.position.z),y,apron)+landingRideHeight;
+  }else state.position.y=MathUtils.clamp(state.position.y,Math.max(floor+4.3,3),430);
   state.eye.copy(state.position).addScaledVector(forward,-zoom*Math.cos(pitch));
   state.eye.y=Math.max(state.eye.y+zoom*Math.sin(pitch),terrain(state.eye.x,state.eye.z)+2);
   state.target.copy(state.position).addScaledVector(forward,4.5);
@@ -201,9 +224,11 @@ function toggleNavigation(open){
 
 function goTo(time){
   if(!Number.isFinite(time)||time<0||time>=reel.duration)return;
+  const wasLanded=arrived();
+  tourTime=renderTime=wildlifeTime=time+.08;
+  if(wasLanded){stopped=false;pause.textContent='Pause';}
   setPilot(false);
   clearHover();
-  tourTime=renderTime=wildlifeTime=time+.08;
   closeDrawer();
   refreshResidents();
 }
@@ -237,11 +262,11 @@ function frame(now){
   }
   if(piloting){
     fly(dt);
-    renderTime=(renderTime+dt)%reel.duration;
+    renderTime+=dt;
   }else if(!stopped){
-    if(tourTime+dt>=reel.duration)wildlifeTime=(tourTime+dt)%reel.duration;
-    tourTime=(tourTime+dt)%reel.duration;
+    tourTime=Math.min(tourTime+dt,reel.duration);
     renderTime=tourTime;
+    if(arrived()){stopped=true;setPilot(false);}
   }
   live.draw(renderTime,piloting?state:null,wildlifeTime);
   updateHover(now);
