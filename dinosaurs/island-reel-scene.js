@@ -1194,7 +1194,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   const gate=flight?buildFrontGate(scene,footprintScale,surface):null;
   const forestGaps=flight?[...flight.gaps,[frontGateSite.x+8,frontGateSite.z,38,17]]:[];
   const animateForest = buildReelForest(island,surface,forestGaps,interactive,shower?.strength);
-  buildParkStructures(island);
+  buildParkStructures(island,surface);
   groundCover(island);
   if(continuous){
     meadowGrass(island,flight.gaps,lagoonClock);

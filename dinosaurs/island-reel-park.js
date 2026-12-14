@@ -39,8 +39,8 @@ function beam(parent, [ax,ay,az], [bx,by,bz], radius, coat, round=false) {
   return mesh;
 }
 
-function road(scene) {
-  const points=[], indices=[];
+function road(scene,detail) {
+  const points=[], indices=[], uvs=[];
   const route=new THREE.CatmullRomCurve3(parkRoad.map(([x,z])=>new THREE.Vector3(x,0,z)));
   for(let i=0;i<=225;i++){
     const point=route.getPoint(i/225);
@@ -48,20 +48,65 @@ function road(scene) {
     for(const side of [-1,1]){
       const x=point.x+tangent.z*3*side, z=point.z-tangent.x*3*side;
       points.push(x,reelGroundHeight(x,z)+.12,z);
+      uvs.push((side+1)*.5,i/225);
     }
     const index=i*2;
     if(i) indices.push(index-2,index-1,index,index-1,index+1,index);
   }
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const lane=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:0x827f66,roughness:.98,side:THREE.DoubleSide}));
+  const gravel=detail(new THREE.MeshStandardMaterial({color:0x827f66,roughness:.98,side:THREE.DoubleSide}),8.2,.66);
+  const prepare=gravel.onBeforeCompile.bind(gravel);
+  const key=gravel.customProgramCacheKey();
+  gravel.customProgramCacheKey=()=>key+':road-tracks';
+  gravel.onBeforeCompile=shader=>{
+    prepare(shader);
+    shader.vertexShader='varying float roadAcross;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nroadAcross=uv.x;');
+    shader.fragmentShader='varying float roadAcross;\n'+shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      float patches=grain(texturePoint*.61);
+      float lateral=abs(roadAcross-.5+(patches-.5)*.10);
+      float ruts=1.-smoothstep(.028,.087,abs(lateral-.178));
+      float verge=smoothstep(.32,.50,lateral+(patches-.5)*.13);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.65,.62,.54),ruts*(.30+patches*.44));
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.80,.56),verge*.77);
+      roughnessFactor-=ruts*.15;
+    `);
+  };
+  const lane=new THREE.Mesh(geometry,gravel);
   lane.receiveShadow=true;
   scene.add(lane);
 }
 
-function bridge(scene) {
+function weatheredConcrete(detail) {
+  const coat=detail(concrete.clone(),7.8,.37);
+  const prepare=coat.onBeforeCompile.bind(coat);
+  const key=coat.customProgramCacheKey();
+  coat.customProgramCacheKey=()=>key+':bridge-pier';
+  coat.onBeforeCompile=shader=>{
+    prepare(shader);
+    shader.vertexShader='varying float pierHeight;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\npierHeight=position.y+.5;');
+    shader.fragmentShader='varying float pierHeight;\n'+shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      vec3 p=texturePoint;
+      float runoff=grain(p*vec3(5.5,.20,5.5));
+      float spots=grain(p*2.3);
+      float staining=smoothstep(.43,.79,runoff)*(.34+.66*spots);
+      float base=1.-smoothstep(.08,.35+spots*.24,pierHeight);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.48,.49,.42),staining*.62);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.062,.077,.042),base*(.34+.58*spots)*.76);
+      roughnessFactor=mix(roughnessFactor,.56,base*.47);
+    `);
+  };
+  return coat;
+}
+
+function bridge(scene,detail) {
   const [start,end]=crossingEnds;
   const path=new THREE.Vector3(end[0]-start[0],0,end[1]-start[1]);
   const distance=path.length();
@@ -72,21 +117,28 @@ function bridge(scene) {
   scene.add(crossing);
   const a=reelGroundHeight(...start)+.25, b=reelGroundHeight(...end)+.35;
   const height=x=>THREE.MathUtils.lerp(a,b,x/distance)+1.2*Math.sin(Math.PI*x/distance);
+  const pierCoat=weatheredConcrete(detail);
+  const deckCoat=detail(tread.clone(),5.4,.52);
   for(let i=0;i<16;i++){
     const x=i/16*distance, next=(i+1)/16*distance;
     const mid=(x+next)*.5;
-    const deck=box(crossing,mid,height(mid)-.4,0,(next-x)+.07,.79,6.25,tread);
+    const deck=box(crossing,mid,height(mid)-.4,0,(next-x)+.07,.79,6.25,deckCoat);
     deck.rotation.z=Math.atan2(height(next)-height(x),next-x);
     for(const side of [-1,1]){
       beam(crossing,[x,height(x)+1.03,side*3.0],[next,height(next)+1.03,side*3.0],.16,post);
       beam(crossing,[x,height(x)+.23,side*3.0],[next,height(next)+.23,side*3.0],.11,post);
       box(crossing,x,height(x)+.54,side*3.0,.19,1.09,.19,post);
-      if(i%2===0){
-        const wx=start[0]+path.x*x/distance,wz=start[1]+path.z*x/distance;
-        const bottom=reelGroundHeight(wx,wz)-.6;
-        const depth=height(x)-bottom-.35;
-        if(depth>.25) box(crossing,x,bottom+depth*.5,side*2.0,.9,depth,1.0,concrete);
+    }
+    if(i%2===0){
+      const wy=height(x);
+      const centerX=start[0]+path.x*x/distance,centerZ=start[1]+path.z*x/distance;
+      for(const side of [-1,1]){
+        const offset=side*2;
+        const bottom=reelGroundHeight(centerX-path.z/distance*offset,centerZ+path.x/distance*offset)-.6;
+        const depth=wy-bottom-.35;
+        if(depth>.25)box(crossing,x,bottom+depth*.5,offset,.9,depth,1,pierCoat);
       }
+      box(crossing,x,wy-.87,0,1.23,.48,5.45,pierCoat);
     }
     if(i%4===0) box(crossing,x+.4,height(x)+.01,0,1.85,.022,.10,fascia);
   }
@@ -195,9 +247,9 @@ function pier(scene) {
   for(const z of [-6.6,6.6]) box(root,-47.6,.38,z,.7,.77,.68,beacon);
 }
 
-export function buildParkStructures(scene) {
-  road(scene);
-  bridge(scene);
+export function buildParkStructures(scene,detail) {
+  road(scene,detail);
+  bridge(scene,detail);
   station(scene);
   pier(scene);
 }
