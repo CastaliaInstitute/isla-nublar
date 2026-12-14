@@ -8,6 +8,8 @@ import { habitats } from './island-habitats.js';
 const byId=id=>document.getElementById(id);
 const view=byId('view'), drawer=byId('drawer'), list=byId('nearby');
 const chapter=byId('chapter'), pause=byId('pause'), pilotButton=byId('pilot');
+const navigation=byId('navigation-screen'), mapFrame=byId('navigation-map');
+const mapToggle=byId('navigation-toggle');
 const models=new Map(animatedModels.map(model=>[model.taxon,model]));
 const flying=new Set(['Archaeopteryx','Microraptor']);
 const facts=fetch(new URL('./tour-fossils.json',import.meta.url)).then(response=>response.ok?response.json():{}).catch(()=>({}));
@@ -120,6 +122,33 @@ function updateNearby(){
   if(selected&&names.includes(selected))list.value=selected;
 }
 
+function sendPosition(){
+  if(navigation.hidden||!mapFrame.contentWindow)return;
+  const {position,heading}=live.pose();
+  mapFrame.contentWindow.postMessage({
+    type:'saurian-position',x:position.x/islandFootprintScale,z:position.z/islandFootprintScale,heading,
+  },location.origin);
+}
+
+function toggleNavigation(open){
+  navigation.hidden=!open;
+  mapToggle.setAttribute('aria-expanded',String(open));
+  if(open){
+    keys.clear();
+    if(!mapFrame.hasAttribute('src'))mapFrame.src=mapFrame.dataset.src;
+    else sendPosition();
+    byId('navigation-close').focus();
+  }else mapToggle.focus();
+}
+
+function goTo(time){
+  if(!Number.isFinite(time)||time<0||time>=reel.duration)return;
+  setPilot(false);
+  tourTime=renderTime=time+.08;
+  closeDrawer();
+  refreshResidents();
+}
+
 async function refreshResidents(){
   if(loading)return;
   loading=true;
@@ -147,6 +176,7 @@ function frame(now){
     const current=reel.chapters.findLast(item=>tourTime>=item.start);
     if(!piloting&&document.activeElement!==chapter)chapter.value=String(current.start);
     refreshResidents();
+    sendPosition();
   }
   requestAnimationFrame(frame);
 }
@@ -159,16 +189,23 @@ function bind(){
     stopped=!stopped;
     pause.textContent=stopped?'Play':'Pause';
   };
-  chapter.onchange=()=>{
-    setPilot(false);
-    tourTime=renderTime=Number(chapter.value)+.08;
-    refreshResidents();
-  };
+  chapter.onchange=()=>goTo(Number(chapter.value));
+  mapToggle.onclick=()=>toggleNavigation(navigation.hidden);
+  byId('navigation-close').onclick=()=>toggleNavigation(false);
+  window.addEventListener('message',event=>{
+    if(event.origin!==location.origin||event.source!==mapFrame.contentWindow||navigation.hidden)return;
+    if(event.data?.type==='saurian-map-ready')sendPosition();
+    if(event.data?.type==='saurian-destination'){
+      goTo(event.data.time);
+      toggleNavigation(false);
+    }
+  });
   byId('close').onclick=()=>{closeDrawer();viewport.focus();};
   list.onchange=()=>list.value?showAnimal(list.value):closeDrawer();
   window.addEventListener('keydown',event=>{
     const key=event.key.toLowerCase();
-    if(key==='escape'){if(selected)closeDrawer();else if(piloting)setPilot(false);return;}
+    if(key==='escape'){if(!navigation.hidden)toggleNavigation(false);else if(selected)closeDrawer();else if(piloting)setPilot(false);return;}
+    if(!navigation.hidden)return;
     if(event.target.matches?.('input,select,button,textarea')||event.metaKey||event.ctrlKey||event.altKey)return;
     if(flightKeys.has(key)||key==='shift'){
       if(!piloting&&key!=='shift')setPilot(true);

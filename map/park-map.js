@@ -7,6 +7,9 @@ const pinLayer=document.getElementById('pins');
 const roster=document.getElementById('residents');
 const residents=document.getElementById('resident-list');
 const watch=document.getElementById('watch');
+const positionMarker=document.getElementById('position-marker');
+const embedded=window.parent!==window&&new URLSearchParams(location.search).get('embed')==='1';
+document.body.classList.toggle('embedded',embedded);
 const selectedButtons=new Map();
 let data, selected, terrain;
 const palette={visitor:'#fae7b4',service:'#d5b88f',electric:'#ffb66f',marine:'#77d8dc',aviary:'#cab8fc'};
@@ -17,6 +20,26 @@ art.src='park-map-terrain.jpg';
 function project([x,z]){
   const {left,right,top,bottom}=data.bounds;
   return [(x-left)/(right-left)*canvas.width,(z-top)/(bottom-top)*canvas.height];
+}
+if(embedded){
+  window.addEventListener('message',event=>{
+    if(event.origin!==location.origin||event.source!==window.parent||!data)return;
+    const {type,x,z,heading}=event.data??{};
+    if(type!=='saurian-position'||![x,z,heading].every(Number.isFinite))return;
+    const point=project([x,z]);
+    positionMarker.style.left=Math.max(2,Math.min(98,point[0]/canvas.width*100))+'%';
+    positionMarker.style.top=Math.max(2,Math.min(98,point[1]/canvas.height*100))+'%';
+    positionMarker.style.setProperty('--bearing',(Math.PI/2-heading)+'rad');
+    positionMarker.hidden=false;
+  });
+  watch.textContent='Fly here';
+  watch.addEventListener('click',event=>{
+    event.preventDefault();
+    const location=data?.features.find(feature=>feature.id===selected);
+    if(Number.isFinite(location?.time)){
+      window.parent.postMessage({type:'saurian-destination',time:location.time},window.location.origin);
+    }
+  });
 }
 function trace(points,close=false){
   ctx.beginPath();
@@ -88,7 +111,7 @@ function select(feature){
   document.getElementById('place').textContent=feature.name;
   document.getElementById('description').textContent=feature.detail;
   watch.hidden=feature.time===undefined;
-  if(!watch.hidden)watch.href='../?start='+feature.time;
+  if(!watch.hidden)watch.href=embedded?'#place':'../?start='+feature.time;
   residents.replaceChildren();
   roster.hidden=!feature.taxa?.length;
   roster.open=false;
@@ -134,7 +157,8 @@ try{
   if(!response.ok)throw Error('Could not load park locations');
   data=await response.json();
   for(const feature of data.features)setup(feature);
-  select(data.features.find(feature=>feature.id==='gate'));
+  if(embedded)window.parent.postMessage({type:'saurian-map-ready'},location.origin);
+  else select(data.features.find(feature=>feature.id==='gate'));
   art.decode().then(()=>{terrain=art;paint();}).catch(()=>paint());
   inputs.forEach(input=>input.addEventListener('change',paint));
   filter.addEventListener('input',()=>{
