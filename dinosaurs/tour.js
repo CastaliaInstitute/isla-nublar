@@ -13,7 +13,20 @@ const tour=byId('tour'), projector=byId('projector');
 const animalTip=byId('animal-tip');
 const chapter=byId('chapter'), pause=byId('pause'), pilotButton=byId('pilot');
 const navigation=byId('navigation-screen'), mapFrame=byId('navigation-map');
-const mapToggle=byId('navigation-toggle');
+const handles=[...tour.querySelectorAll('.handles button')];
+function openPanel(id){
+  for(const handle of handles){
+    const panel=byId(handle.getAttribute('aria-controls'));
+    panel.hidden=panel.id!==id;
+    handle.setAttribute('aria-expanded',String(!panel.hidden));
+  }
+  keys.clear();
+  clearHover();
+  if(!navigation.hidden){
+    if(!mapFrame.hasAttribute('src'))mapFrame.src=mapFrame.dataset.src;
+    else sendPosition();
+  }
+}
 const music=byId('tour-music'), musicToggle=byId('music-toggle');
 let musicChosen=false;
 const models=new Map(animatedModels.map(model=>[model.taxon,model]));
@@ -93,6 +106,7 @@ function showAnimal(name){
   const habitat=habitatFor(name);
   const kind=animalKind(name,habitat);
   clearHover();
+  openPanel('science-panel');
   selected=name;
   byId('animal-kind').textContent=kind;
   byId('animal-name').textContent=name;
@@ -234,17 +248,6 @@ function sendPosition(){
   },location.origin);
 }
 
-function toggleNavigation(open){
-  navigation.hidden=!open;
-  mapToggle.setAttribute('aria-expanded',String(open));
-  if(open){
-    keys.clear();
-    if(!mapFrame.hasAttribute('src'))mapFrame.src=mapFrame.dataset.src;
-    else sendPosition();
-    byId('navigation-close').focus();
-  }else mapToggle.focus();
-}
-
 function goTo(time){
   if(!Number.isFinite(time)||time<0||time>=reel.duration)return;
   const wasLanded=arrived();
@@ -289,7 +292,7 @@ function frame(now){
   }else if(!stopped){
     tourTime=Math.min(tourTime+dt,reel.duration);
     renderTime=tourTime;
-    if(arrived()){stopped=true;setPilot(false);}
+    if(arrived()){stopped=true;setPilot(false);openPanel('control-panel');}
   }
   live.draw(renderTime,piloting?state:null,wildlifeTime);
   updateHover(now);
@@ -297,7 +300,7 @@ function frame(now){
     updated=now;
     updateNearby();
     const current=reel.chapters.findLast(item=>tourTime>=item.start);
-    if(!piloting&&document.activeElement!==chapter)chapter.value=String(current.start);
+    if(!piloting&&byId('warp-panel').hidden)chapter.value=String(current.start);
     refreshResidents();
     sendPosition();
   }
@@ -345,28 +348,37 @@ function bind(){
     if(music.paused)music.play().catch(()=>{musicToggle.textContent='Retry music';});
     else music.pause();
   };
-  pilotButton.onclick=()=>{startMusic();setPilot(!piloting);viewport.focus();};
+  pilotButton.onclick=()=>{startMusic();setPilot(!piloting);openPanel(null);viewport.focus();};
   pause.onclick=()=>{
     stopped=!stopped;
     if(!stopped)startMusic();
     pause.textContent=stopped?'Play':'Pause';
   };
-  chapter.onchange=()=>goTo(Number(chapter.value));
-  mapToggle.onclick=()=>toggleNavigation(navigation.hidden);
-  byId('navigation-close').onclick=()=>toggleNavigation(false);
+  for(const handle of handles){
+    handle.onclick=()=>{
+      const id=handle.getAttribute('aria-controls');
+      openPanel(byId(id).hidden?id:null);
+    };
+  }
+  byId('warp-go').onclick=()=>{
+    goTo(Number(chapter.value));
+    openPanel(null);
+    viewport.focus();
+  };
+  byId('navigation-close').onclick=()=>openPanel(null);
   window.addEventListener('message',event=>{
     if(event.origin!==location.origin||event.source!==mapFrame.contentWindow||navigation.hidden)return;
     if(event.data?.type==='saurian-map-ready')sendPosition();
     if(event.data?.type==='saurian-destination'){
       goTo(event.data.time);
-      toggleNavigation(false);
+      openPanel(null);
     }
   });
   byId('close').onclick=()=>{closeDrawer();viewport.focus();};
   list.onchange=()=>list.value?showAnimal(list.value):closeDrawer();
   window.addEventListener('keydown',event=>{
     const key=event.key.toLowerCase();
-    if(key==='escape'){if(!navigation.hidden)toggleNavigation(false);else if(selected)closeDrawer();else if(projectorActive()&&!document.fullscreenElement)setProjector(false);else if(piloting)setPilot(false);return;}
+    if(key==='escape'){if(handles.some(handle=>handle.getAttribute("aria-expanded")==="true")){openPanel(null);viewport.focus();}else if(projectorActive()&&!document.fullscreenElement)setProjector(false);else if(piloting)setPilot(false);return;}
     if(!navigation.hidden)return;
     if(event.target.matches?.('input,select,button,textarea')||event.metaKey||event.ctrlKey||event.altKey)return;
     if(flightKeys.has(key)||key==='shift'){
@@ -432,13 +444,14 @@ try{
   if(requested>0&&requested<reel.duration)tourTime=renderTime=wildlifeTime=requested;
   chapter.replaceChildren(...reel.chapters.map(item=>new Option(item.name,item.start)));
   refreshResidents();
+  chapter.value=String(reel.chapters.findLast(item=>tourTime>=item.start).start);
   live.draw(tourTime);
   updateNearby();
   bind();
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){stopped=true;pause.textContent='Play';}
   byId('loading').hidden=true;
   byId('controls').hidden=false;
-  byId('tray').hidden=false;
+
   lastFrame=performance.now();
   scaleCheck=lastFrame;
   requestAnimationFrame(frame);

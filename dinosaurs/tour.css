@@ -16,3 +16,26 @@ a{color:var(--accent);text-underline-offset:.22em}button,select{font:inherit;col
 body.projector-active{overflow:hidden}
 .tour.projector-active{position:fixed;inset:0;z-index:10;width:100%;height:100%;min-height:0;border:0;border-radius:0;background:#000}
 .tour.projector-active .view{width:min(100vw,calc(100vh * 16 / 9));height:min(100vh,calc(100vw * 9 / 16));margin:auto}
+#mode{position:absolute;top:1rem;left:1rem;background:#10201ded;padding:.48rem .72rem;border-radius:.45rem;pointer-events:none}
+.handles{position:absolute;right:0;top:50%;transform:translateY(-50%);display:grid;gap:.4rem;z-index:5}
+.handles button{display:flex;align-items:center;gap:.55rem;min-height:44px;border-radius:.6rem 0 0 .6rem;border-right:0;background:#142523f5;box-shadow:0 3px 9px #07100b44;font-weight:600;font-size:.89rem}
+.handles button:before{content:"";width:5px;height:19px;border-inline:1px solid var(--accent)}
+.handles button:hover,.handles button[aria-expanded=true],#warp-go{background:var(--accent);color:#182421}
+.handles button:hover:before,.handles button[aria-expanded=true]:before{border-color:currentColor}
+.console-panel{position:absolute;z-index:4;inset:auto 8.5rem 50% auto;transform:translateY(50%);width:min(21rem,calc(100% - 9.4rem));max-height:94%;overflow:auto;display:grid;gap:.65rem;padding:1rem;border:1px solid #839d89;border-radius:.8rem;background:#142523f7;box-shadow:0 8px 28px #06110e66;animation:slide-in .2s ease-out}
+.console-panel label{display:grid;gap:.4rem;color:var(--accent);font-size:.85rem;min-width:0}
+.console-panel select{min-width:0;width:100%;color:var(--text)}
+#navigation-screen{width:min(28rem,calc(100% - 9.4rem));height:92%;padding:0;gap:0}
+#science-panel{bottom:.8rem;transform:none}
+#science-panel .drawer{position:relative;inset:auto;width:auto;transform:none;padding:.6rem 0 0;box-shadow:none;border:0;background:none;overflow-wrap:anywhere}
+#science-panel .drawer:not(.open){display:none}
+#science-panel .drawer h2{font-size:1.4rem}
+#science-panel .drawer #close{top:.4rem;right:0}
+@keyframes slide-in{from{opacity:0;translate:2rem 0}}
+@media(max-width:680px){
+.handles button{font-size:.76rem;gap:.32rem;padding:.4rem}
+.console-panel,#navigation-screen{right:6.8rem;width:calc(100% - 7.2rem);padding:.65rem}
+#navigation-screen{top:auto;padding:0}
+.touch{bottom:.5rem;left:.5rem}
+}
+@media(prefers-reduced-motion:reduce){.console-panel{animation:none}}

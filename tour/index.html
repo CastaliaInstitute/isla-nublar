@@ -6,9 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#13201e">
 <link rel="icon" href="../favicon-32.png">
-<link rel="stylesheet" href="./tour.css">
+<link rel="stylesheet" href="./tour.css?v=drawers1">
 <title>Saurian Safari · Live tour</title>
-<script type="module" src="./tour.js"></script>
+<script type="module" src="./tour.js?v=drawers1"></script>
 </head>
 <body>
 <main>
@@ -24,20 +24,26 @@
       </div>
     </div>
     <div id="loading" class="loading"><p id="status" role="status">Loading Isla Nublar…</p></div>
-    <div id="controls" class="toolbar" hidden>
-      <div>
-        <span id="mode" class="mode">Guided flight</span>
-        <label class="chapter">Location <select id="chapter"></select></label>
-        <button id="navigation-toggle" type="button" aria-expanded="false" aria-controls="navigation-screen">Navigation map</button>
-      </div>
-      <div class="actions">
+    <div id="controls" hidden>
+      <span id="mode" class="mode">Guided flight</span>
+      <nav class="handles" aria-label="Nautilus drawers">
+        <button aria-expanded="false" aria-controls="warp-panel">Warp</button>
+        <button aria-expanded="false" aria-controls="control-panel">Control</button>
+        <button id="navigation-toggle" aria-expanded="false" aria-controls="navigation-screen">Navigation</button>
+        <button aria-expanded="false" aria-controls="science-panel">Science</button>
+      </nav>
+      <section id="warp-panel" class="console-panel" aria-label="Warp" hidden>
+        <label>Destination <select id="chapter"></select></label>
+        <button id="warp-go">Warp here</button>
+      </section>
+      <section id="control-panel" class="console-panel actions" aria-label="Control" hidden>
         <button id="pilot" type="button">Take controls</button>
         <button id="pause" type="button" title="Pause or resume the camera flight. Animals keep moving.">Pause</button>
         <button id="music-toggle" type="button" aria-pressed="false">Music</button>
         <button id="projector" type="button" aria-pressed="false" title="Render at 1920 × 1080 in projector view">Projector (1080p)</button>
-      </div>
+      </section>
     </div>
-    <section id="navigation-screen" class="navigation-screen" aria-labelledby="navigation-title" hidden>
+    <section id="navigation-screen" class="navigation-screen console-panel" aria-labelledby="navigation-title" hidden>
       <div class="navigation-header">
         <h2 id="navigation-title">Navigation</h2>
         <button id="navigation-close" type="button" aria-label="Close navigation map">×</button>
@@ -52,7 +58,8 @@
       <button type="button" data-key="e" aria-label="Climb">＋</button>
       <button type="button" data-key="q" aria-label="Descend">−</button>
     </div>
-    <div id="tray" class="tray" hidden>
+    <section id="science-panel" class="console-panel" aria-label="Science" hidden>
+    <div id="tray">
       <label>Nearby animals <select id="nearby"><option value="">Select an animal</option></select></label>
     </div>
     <aside id="drawer" class="drawer" aria-labelledby="animal-name" inert>
@@ -63,6 +70,7 @@
       <dl id="animal-facts"></dl>
       <a id="animal-source" target="_blank" rel="noopener">Model source ↗</a>
     </aside>
+    </section>
   </section>
   <audio id="tour-music" src="./tour-music.m4a" preload="none" loop></audio>
   <p id="instructions" class="instructions">Click an animal for details. Take controls to fly with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and change altitude with <kbd>Q</kbd> / <kbd>E</kbd>. Drag or use the arrow keys to move the camera. Scroll to zoom.</p>
