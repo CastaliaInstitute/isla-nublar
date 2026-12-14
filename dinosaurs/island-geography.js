@@ -7,6 +7,7 @@ export const lagoon = { x: -20, z: 123, rx: 99, rz: 70, y: 13 };
 const river = [[131,-204],[163,-147],[143,-99],[174,-45],[152,11],[174,56],[136,108],[185,171],[214,231],[264,274]];
 export const riverPath = new THREE.CatmullRomCurve3(river.map(([x,z]) => new THREE.Vector3(x,0,z)));
 const riverBanks = riverPath.getPoints(52).map(({x,z}) => [x,z]);
+export const riverLevel = z => 7.3 + (270-z)*.025;
 const fract = value => value - Math.floor(value);
 export const hash = (x, y) => fract(Math.sin(x * 117.7 + y * 317.1) * 43758.5453);
 export const mix = THREE.MathUtils.lerp;
@@ -65,7 +66,11 @@ export function landscape(x, z) {
     + .13 * (noise(x*.032,z*.032) - .5);
   if (lake < 1.23) height = mix(lagoon.y - 7 + lake ** 2 * 3, height, smooth(lake, .87, 1.23));
   const stream = riverDistance(x, z);
-  if (stream < 27) height = mix(Math.min(height, 7 + (270 - z) * .025), height, smooth(stream, 6, 27));
+  if (stream < 27) {
+    const width=6.7+1.8*noise(z*.034,6.1);
+    const bed=riverLevel(z)+(stream-width)*.36;
+    height=mix(Math.min(height,bed),height,smooth(stream,10,27));
+  }
   return height;
 }
 

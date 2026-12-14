@@ -12,7 +12,7 @@ import { prepareTerrainWalk, reelGroundHeight } from './island-reel-walk.js';
 import { fitSaucerReelDetail } from '../models/saucer-reel-detail.js';
 import { createAluminumSaucer } from '../models/aluminum-saucer.js';
 import { sea, terrainSize, terrainSegments, lagoon, riverPath, hash, mix, clamp, smooth,
-  noise, ellipse, riverDistance, landscape, parkRoad } from './island-geography.js';
+  noise, ellipse, riverDistance, riverLevel, landscape, parkRoad } from './island-geography.js';
 
 // The film stages the supplied map's volcano to the north, wooded western
 // highlands, eastern river and central-southern lagoon in an original terrain.
@@ -262,6 +262,11 @@ function makeTerrain(scene,photographs,waterClock,footprintScale,rainStrength) {
     if (y > 8 && Math.abs(y-lagoon.y) < 5 && ellipse(x,z,lagoon.x,lagoon.z,lagoon.rx,lagoon.rz) < 1.16) {
       color.lerp(sand, (1 - smooth(Math.abs(y-lagoon.y),1,5)) * .56);
     }
+    const riverMargin=y-riverLevel(z);
+    if(x>105&&x<287&&z>-229&&z<298&&Math.abs(riverMargin)<2.1){
+      const bank=1-smooth(riverDistance(x,z),8,14);
+      color.lerp(soil,bank*(1-smooth(riverMargin,.32,2.1))*(.59+.35*detail));
+    }
     color.multiplyScalar(.80 + .32 * detail);
     colors.set([color.r, color.g, color.b], i * 3);
     depth[i] = Math.round(255 * clamp((y + 38) / 82, 0, 1));
@@ -470,7 +475,7 @@ function meadowGrass(scene, clearings, clock) {
 function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, daylight = null, rainStrength = {value:0}, sand = {value:null}) {
   const uniforms = { time: { value: 0 }, terrainDepth: { value: terrainDepth },
     terrainSize: { value: terrainSize*footprintScale }, terrainGrid: { value: terrainSegments + 1 },
-    submerged: { value: 0 }, lagoonWaves: {value:0}, rainStrength, sand,
+    submerged: { value: 0 }, lagoonWaves: {value:0}, riverWater:{value:0}, rainStrength, sand,
     ocean: { value: new THREE.Color('#287884') },
     sky: { value: new THREE.Color('#b4d8d8') }, mist: { value: new THREE.Color('#a8c8cc') },
     skyPhoto:{value:daylight?.lighting??null},skyRotation:{value:daylight?.rotation??0},
@@ -494,7 +499,7 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
       }
     `,
     fragmentShader: `
-      uniform float time, terrainSize, terrainGrid, submerged, lagoonWaves, rainStrength;
+      uniform float time, terrainSize, terrainGrid, submerged, lagoonWaves, riverWater, rainStrength;
       ${waveHeight}
       uniform sampler2D terrainDepth, skyPhoto, sand;
       uniform float skyRotation, usePhoto;
@@ -558,7 +563,11 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
         float sun=pow(max(dot(n,normalize(light+v)),0.),112.);
         vec3 bottom=mix(vec3(.022,.119,.145),vec3(.081,.30,.237),shallow*.9);
         bottom=mix(bottom,vec3(.048,.21,.15),(1.-openSea)*.33);
-        if(usePhoto>.5&&onChart>.5&&submerged<.99&&depth<9.){
+        if(riverWater>.5){
+          vec3 mud=vec3(.127,.097,.049)*(.72+.46*rippleNoise(p*.44));
+          vec3 silt=vec3(.048,.080,.059);
+          bottom=mix(mud,silt,1.-exp(-depth*1.65));
+        }else if(usePhoto>.5&&onChart>.5&&submerged<.99&&depth<9.){
           // Trace the first underwater segment to the estimated bed.
           vec3 transmitted=refract(-v,n,1./1.333);
           float travel=depth/max(.43,-transmitted.y);
@@ -581,12 +590,13 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
           vec3 reflection=reflect(-v,n);
           reflectedSky=mix(sky,skyReflection(reflection),.78);
         }
+        reflectedSky=mix(reflectedSky,vec3(.20,.26,.30),rainStrength*.82);
         vec3 color=mix(bottom*(.92+.09*current+.051*a+.016*b),reflectedSky,.88*f);
         float shelf=1.-smoothstep(.55,6.,depth);
         float broken=rippleNoise(p*.81+vec2(.1,-.07)*time);
         float swash=sin(depth*3.25-time*2.4+a*.7+current*3.4);
         float foam=smoothstep(.51,.96,swash+broken*.38)*shelf;
-        foam*=mix(.10,.74,openSea)*smoothstep(.056,.37,depth);
+        foam*=mix(.10,.74,openSea)*smoothstep(.056,.37,depth)*(1.-riverWater);
         float lace=smoothstep(.48,.77,broken)*exp(-depth*.47)*openSea;
         if(openSea>.5&&onChart>.5&&depth<8.){
           vec2 texel=vec2(1./terrainGrid,0.);
@@ -616,8 +626,8 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
         }
         color=mix(color,vec3(.79,.86,.79),min(.87,foam+lace*.25));
         float caustic = pow(max(0., a*b),5.) * shallow * (1.-f);
-        color += vec3(.045,.088,.056) * caustic;
-        color += vec3(1., .82, .53)*sun*.53;
+        color += vec3(.045,.088,.056) * caustic*(1.-rainStrength*.85)*(1.-riverWater*.88);
+        color += vec3(1., .82, .53)*sun*.53*(1.-rainStrength*.91);
         float hazeDistance=length(cameraPosition-world);
         vec3 horizon=mist;
         float haze=clamp(hazeDistance/4300.,0.,.74);
@@ -625,6 +635,7 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
           horizon=skyReflection(normalize(vec3(-v.x,.009,-v.z)))*1.14;
           haze=1.-exp(-hazeDistance*.00093);
         }
+        horizon=mix(horizon,vec3(.20,.26,.30),rainStrength*.82);
         color=mix(color,horizon,haze);
         // Beneath the surface the steep rays carry transmitted skylight.
         // Grazing rays mostly reflect the water column back toward the camera.
@@ -664,15 +675,20 @@ function water(scene, terrainDepth, footprintScale = 1, detailedLagoon = false, 
   const vertices = [], triangles = [];
   for (let i = 0; i <= 125; i++) {
     const p = riverPath.getPoint(i/125), tangent = riverPath.getTangent(i/125);
-    const radius = 5.5 + i / 48;
-    const y = Math.max(.4, 7.3 + (270-p.z) * .025);
-    for (const side of [-1,1]) vertices.push(p.x + radius * tangent.z * side, y, p.z - radius * tangent.x * side);
+    const radius = 11.5;
+    for (const side of [-1,1]){
+      const x=p.x+radius*tangent.z*side;
+      const z=p.z-radius*tangent.x*side;
+      vertices.push(x,riverLevel(z),z);
+    }
     if (i > 0) triangles.push(i*2-2,i*2-1,i*2,i*2-1,i*2+1,i*2);
   }
   const ribbon = new THREE.BufferGeometry();
   ribbon.setAttribute('position', new THREE.Float32BufferAttribute(vertices,3));
   ribbon.setIndex(triangles);
-  const stream = new THREE.Mesh(ribbon, material);
+  const riverMaterial=material.clone();
+  riverMaterial.uniforms={...uniforms,riverWater:{value:1}};
+  const stream = new THREE.Mesh(ribbon, riverMaterial);
   scene.add(stream);
   return { time: uniforms.time, submerged: lagoonMaterial.uniforms.submerged, lagoonMaterial };
 }
