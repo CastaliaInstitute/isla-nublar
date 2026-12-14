@@ -16,7 +16,7 @@
     <div><p class="island">Isla Nublar</p><h1>Saurian Safari</h1></div>
     <nav aria-label="Park navigation"><a href="../map/">Park map</a><a href="../">Watch the reel</a></nav>
   </header>
-  <section class="tour" aria-label="Interactive 3D park">
+  <section id="tour" class="tour" aria-label="Interactive 3D park">
     <div id="view" class="view">
       <div id="animal-tip" class="animal-tip" role="tooltip" hidden>
         <strong id="tip-name"></strong>
@@ -34,6 +34,7 @@
         <button id="pilot" type="button">Take controls</button>
         <button id="pause" type="button" title="Pause or resume the camera flight. Animals keep moving.">Pause</button>
         <button id="music-toggle" type="button" aria-pressed="false">Music</button>
+        <button id="projector" type="button" aria-pressed="false" title="Render at 1920 × 1080 in projector view">Projector (1080p)</button>
       </div>
     </div>
     <section id="navigation-screen" class="navigation-screen" aria-labelledby="navigation-title" hidden>

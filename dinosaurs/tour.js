@@ -7,6 +7,7 @@ import { habitats } from './island-habitats.js';
 
 const byId=id=>document.getElementById(id);
 const view=byId('view'), drawer=byId('drawer'), list=byId('nearby');
+const tour=byId('tour'), projector=byId('projector');
 const animalTip=byId('animal-tip');
 const chapter=byId('chapter'), pause=byId('pause'), pilotButton=byId('pilot');
 const navigation=byId('navigation-screen'), mapFrame=byId('navigation-map');
@@ -27,8 +28,15 @@ let selected;
 let hoverPoint,lastHover=0,hovered;
 let renderScale=1, averageFrame=20, scaleCheck=0;
 
+const projectorActive=()=>tour.classList.contains('projector-active');
+
 function resizeView(){
   const box=view.getBoundingClientRect();
+  if(!box.width||!box.height)return;
+  if(projectorActive()){
+    live.resize(1920,1080);
+    return;
+  }
   const scale=renderScale*Math.min(1,1024/box.width,640/box.height);
   live.resize(Math.max(1,Math.round(box.width*scale)),Math.max(1,Math.round(box.height*scale)));
 }
@@ -216,7 +224,7 @@ function frame(now){
   lastFrame=now;
   wildlifeTime+=Math.min(.25,elapsed/1000);
   if(elapsed<250)averageFrame+=.045*(elapsed-averageFrame);
-  if(now-scaleCheck>3500){
+  if(!projectorActive()&&now-scaleCheck>3500){
     scaleCheck=now;
     const next=averageFrame>34?Math.max(.58,renderScale-.12)
       :averageFrame<22?Math.min(1,renderScale+.06):renderScale;
@@ -248,6 +256,27 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 function bind(){
+  const setProjector=active=>{
+    tour.classList.toggle('projector-active',active);
+    document.body.classList.toggle('projector-active',active);
+    projector.setAttribute('aria-pressed',String(active));
+    projector.textContent=active?'Exit projector':'Projector (1080p)';
+    averageFrame=20;
+    scaleCheck=performance.now();
+    resizeView();
+  };
+  projector.onclick=async()=>{
+    if(projectorActive()){
+      if(document.fullscreenElement===tour)await document.exitFullscreen();
+      setProjector(false);
+    }else{
+      setProjector(true);
+      if(document.fullscreenEnabled)await tour.requestFullscreen().catch(()=>{});
+    }
+  };
+  tour.addEventListener('fullscreenchange',()=>{
+    if(!document.fullscreenElement)setProjector(false);
+  });
   const viewport=live.canvas;
   viewport.tabIndex=0;
   viewport.setAttribute('aria-label','Live park view. Click an animal, or take controls and fly with the keyboard.');
@@ -289,7 +318,7 @@ function bind(){
   list.onchange=()=>list.value?showAnimal(list.value):closeDrawer();
   window.addEventListener('keydown',event=>{
     const key=event.key.toLowerCase();
-    if(key==='escape'){if(!navigation.hidden)toggleNavigation(false);else if(selected)closeDrawer();else if(piloting)setPilot(false);return;}
+    if(key==='escape'){if(!navigation.hidden)toggleNavigation(false);else if(selected)closeDrawer();else if(projectorActive()&&!document.fullscreenElement)setProjector(false);else if(piloting)setPilot(false);return;}
     if(!navigation.hidden)return;
     if(event.target.matches?.('input,select,button,textarea')||event.metaKey||event.ctrlKey||event.altKey)return;
     if(flightKeys.has(key)||key==='shift'){
