@@ -269,21 +269,38 @@ function makeTerrain(scene,photographs,waterClock,footprintScale,rainStrength) {
 }
 
 function volcanoDebris(scene,flight,footprintScale,photographs) {
-  const geometry=new THREE.IcosahedronGeometry(1,1);
+  const geometry=new THREE.IcosahedronGeometry(1,4);
   const vertices=geometry.attributes.position;
   const corner=new THREE.Vector3();
   for(let i=0;i<vertices.count;i++){
     corner.fromBufferAttribute(vertices,i);
     const p=corner.clone();
-    const scale=.77+.43*noise(p.x*3.6+p.y*2.1,p.z*4.4-p.y*.67);
+    const weathering=noise(p.x*2.4+p.y*1.8,p.z*2.7-p.y*.67);
+    const chips=noise(p.x*7.1+p.z*3.8,p.y*6.4-p.z*2.7);
+    const scale=.76+.42*weathering+.13*chips;
     corner.multiplyScalar(scale);
-    corner.y=Math.max(-.46,corner.y*.78+(noise(p.x*5,p.z*5)-.5)*.22);
+    corner.y=Math.max(-.46,corner.y*.78+(noise(p.x*4,p.z*4)-.5)*.15);
     vertices.setXYZ(i,corner.x,corner.y,corner.z);
   }
   geometry.computeVertexNormals();
+  // The UV seams retain separate vertices. Average their coincident normals
+  // so fine chips remain visible without an artificial polygon grid.
+  const normals=geometry.attributes.normal;
+  const coincident=new Map();
+  const key=(i)=>[vertices.getX(i),vertices.getY(i),vertices.getZ(i)].map(v=>Math.round(v*100000)).join(',');
+  for(let i=0;i<vertices.count;i++){
+    const id=key(i);
+    if(!coincident.has(id))coincident.set(id,new THREE.Vector3());
+    coincident.get(id).add(corner.fromBufferAttribute(normals,i));
+  }
+  for(const normal of coincident.values())normal.normalize();
+  for(let i=0;i<vertices.count;i++){
+    corner.fromBufferAttribute(normals,i).lerp(coincident.get(key(i)),.78).normalize();
+    normals.setXYZ(i,corner.x,corner.y,corner.z);
+  }
   const material=new THREE.MeshStandardMaterial({
     map:photographs.cliff.value,normalMap:photographs.cliffNormal.value,
-    normalScale:new THREE.Vector2(.47,.47),roughness:.89,flatShading:true,
+    normalScale:new THREE.Vector2(.47,.47),roughness:.89,
   });
   const capacity=215;
   const debris=new THREE.InstancedMesh(geometry,material,capacity);
