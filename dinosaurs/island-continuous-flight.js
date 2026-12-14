@@ -136,15 +136,27 @@ function follow(time,camera,ship){
 const aerialTaxa = ['Archaeopteryx','Microraptor'];
 const flightPoint=new T.Vector3(),flightPrior=new T.Vector3(),flightAhead=new T.Vector3();
 
-export function aerialPosition(avatar,time,target) {
+function aerialOrbit(avatar,time,target) {
   const angle=avatar.phase+(time-avatar.encounter)*avatar.rate;
-  const x=avatar.x+avatar.rx*Math.cos(angle);
-  const z=avatar.z+avatar.rz*Math.sin(angle);
+  target.x=avatar.x+avatar.rx*Math.cos(angle);
+  target.z=avatar.z+avatar.rz*Math.sin(angle);
+  return angle;
+}
+
+function aerialAltitude(avatar,angle,x,z) {
   const cruise=avatar.altitude+2.8*Math.sin(angle*2+avatar.phase);
   const canopy=elevation(x,z)+11;
   const difference=cruise-canopy;
-  return target.set(x,canopy+.5*(difference+Math.sqrt(difference*difference+9)),z);
+  return canopy+.5*(difference+Math.sqrt(difference*difference+9));
 }
+
+export function aerialPosition(avatar,time,target) {
+  const angle=aerialOrbit(avatar,time,target);
+  target.y=aerialAltitude(avatar,angle,target.x,target.z);
+  return target;
+}
+
+const horizontalDistanceSquared=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
 
 export function planFliers() {
   const camera=new T.PerspectiveCamera(46,16/9,1,5600);
@@ -156,8 +168,8 @@ export function planFliers() {
     return {time,eye:camera.position.clone(),ship:ship.position.clone(),
       projection:new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)};
   });
-  const fliers=[];
-  const p=new T.Vector3(), other=new T.Vector3(), projected=new T.Vector3();
+  const fliers=[], paths=[];
+  const p=new T.Vector3(), projected=new T.Vector3();
   for(const [group,encounter] of [21,43,94].entries()){
     const view=footprints[encounter*4];
     const tangent=route.getTangentAt(encounter/flightDuration);
@@ -181,14 +193,21 @@ export function planFliers() {
           z:view.eye.z+forward.z*lead+normal.z*distance*side-rz*Math.sin(phase),
           altitude:view.eye.y-11+12*hash(seed,805+attempt)};
         let secondsVisible=0, nearest=Infinity, valid=true;
-        for(const sample of footprints){
-          aerialPosition(avatar,sample.time,p);
-          if(p.distanceToSquared(sample.ship)<13**2||p.distanceToSquared(sample.eye)<8**2||
-            fliers.some(otherAvatar=>p.distanceToSquared(aerialPosition(otherAvatar,sample.time,other))<6**2)){
+        for(let slot=0;slot<footprints.length;slot++){
+          const sample=footprints[slot];
+          const angle=aerialOrbit(avatar,sample.time,p);
+          const shipNear=horizontalDistanceSquared(p,sample.ship)<13**2;
+          const eyeRange=horizontalDistanceSquared(p,sample.eye);
+          const show=Math.abs(sample.time-encounter)<=4&&eyeRange<=80**2;
+          const neighbors=paths.filter(path=>horizontalDistanceSquared(p,path[slot])<6**2);
+          if(!shipNear&&eyeRange>=8**2&&!show&&!neighbors.length)continue;
+          p.y=aerialAltitude(avatar,angle,p.x,p.z);
+          if((shipNear&&p.distanceToSquared(sample.ship)<13**2)||p.distanceToSquared(sample.eye)<8**2||
+            neighbors.some(path=>p.distanceToSquared(path[slot])<6**2)){
             valid=false;
             break;
           }
-          if(Math.abs(sample.time-encounter)>4) continue;
+          if(!show) continue;
           const range=p.distanceTo(sample.eye);
           if(range>80) continue;
           projected.copy(p).applyMatrix4(sample.projection);
@@ -202,6 +221,7 @@ export function planFliers() {
       }
       if(!best)throw new Error(`No aerial route near ${encounter}s for ${taxon}`);
       fliers.push(best);
+      paths.push(footprints.map(({time})=>aerialPosition(best,time,new T.Vector3())));
     }
   }
   return fliers;
