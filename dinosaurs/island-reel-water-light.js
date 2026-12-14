@@ -1,8 +1,9 @@
 // Reuse the same refraction pattern on the lagoon bed, reptiles and hull.
 export function addLagoonLight(material,clock,footprint,lagoon) {
+  if(!material.isMeshStandardMaterial)return;
   const prepare=material.onBeforeCompile.bind(material);
   const cacheKey=material.customProgramCacheKey();
-  material.customProgramCacheKey=()=>cacheKey+'-lagoon-light';
+  material.customProgramCacheKey=()=>cacheKey+'-lagoon-light-extinction';
   material.onBeforeCompile=shader=>{
     prepare(shader);
     shader.uniforms.lagoonClock=clock;
@@ -42,10 +43,27 @@ export function addLagoonLight(material,clock,footprint,lagoon) {
       }
       float band=second-nearest;
       float modulation=.39+.61*sin(beamPoint.x*.61+beamPoint.y*.31+warp*1.83+lagoonClock*.41)*.5+.30;
-      float caustic=(1.-smoothstep(.018,.165,band))*modulation;
+      float spread=smoothstep(1.,7.,waterDepth);
+      float caustic=(1.-smoothstep(.018,.165+.12*spread,band))*modulation;
       vec3 worldNormal=inverseTransformDirection(normal,viewMatrix);
       float incidence=max(0.,dot(worldNormal,normalize(vec3(-.48,1.,.38))));
-      totalEmissiveRadiance+=vec3(.17,.34,.25)*caustic*wet*incidence*exp(-max(0.,waterDepth)*.17);
+      vec3 causticTransmission=exp(-waterDepth*vec3(.30,.13,.16));
+      totalEmissiveRadiance+=vec3(.18,.31,.23)*mix(vec3(1.),sqrt(max(diffuseColor.rgb,vec3(0.))),.57)*caustic*
+        wet*incidence*causticTransmission;
+      }
+    `).replace('#include <aomap_fragment>',`#include <aomap_fragment>
+      if(wet>.001){
+        // These paths run from the water surface to the object. Camera-to-object
+        // scattering remains in the scene fog so above-water objects stay dry.
+        vec3 extinction=vec3(.23,.085,.115);
+        vec3 directWater=mix(vec3(1.),exp(-waterDepth*extinction*1.23),wet);
+        vec3 diffuseWater=mix(vec3(1.),exp(-waterDepth*extinction*.85),wet);
+        reflectedLight.directDiffuse*=directWater;
+        reflectedLight.directSpecular*=directWater;
+        reflectedLight.indirectDiffuse*=diffuseWater;
+        reflectedLight.indirectSpecular*=diffuseWater;
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.024,.071,.056)*
+          wet*(1.-exp(-waterDepth*.45));
       }
     `);
   };
