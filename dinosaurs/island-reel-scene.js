@@ -159,9 +159,12 @@ function photographTerrain(material,textures,footprintScale,rainStrength) {
       vec3 leafDetail=texture2D(leafLitter,groundUv*.86).rgb;
       vec3 stoneDetail=texture2D(stone,groundUv*.34).rgb;
       float litterCoverage=smoothstep(.47,.73,scaleNoise)*smoothstep(9.,18.,texturePoint.y);
-      float stoneCoverage=smoothstep(48.,113.,texturePoint.y);
       vec3 photographedGrain=mix(grassDetail/vec3(.310,.230,.115),leafDetail/vec3(.185,.117,.046),litterCoverage);
       vec3 cliffAxis=inverseTransformDirection(normalize(vNormal),viewMatrix);
+      float incline=1.-abs(cliffAxis.y);
+      float erosion=grain(vec3(texturePoint.xz*vec2(.14,.067),texturePoint.y*.19));
+      float scree=smoothstep(.18,.48,incline+(erosion-.50)*.17)*smoothstep(12.,28.,texturePoint.y);
+      float stoneCoverage=max(smoothstep(48.,113.,texturePoint.y),scree*.88);
       vec3 weights=pow(abs(cliffAxis),vec3(4.));
       weights/=max(dot(weights,vec3(1.)),.0001);
       vec3 cliffSigns=sign(cliffAxis);
@@ -180,6 +183,8 @@ function photographTerrain(material,textures,footprintScale,rainStrength) {
       float outcrop=smoothstep(.08,.67,ashBed)*smoothstep(.24,.67,ashNoise);
       weatheredRock*=mix(vec3(.92,.96,1.),vec3(1.26,1.17,1.09),outcrop);
       photographedGrain=mix(photographedGrain,weatheredRock,stoneCoverage);
+      // Exposed soil and rock shift the base color as well as its texture.
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.148,.112,.075),scree*.62);
       float photographAmount=smoothstep(8.,17.,texturePoint.y)*.68;
       diffuseColor.rgb*=mix(vec3(1.),clamp(photographedGrain,.34,2.2),photographAmount);
       vec2 bedUv=(texturePoint.xz-vec2(${lagoon.x*footprintScale},${lagoon.z*footprintScale}))
