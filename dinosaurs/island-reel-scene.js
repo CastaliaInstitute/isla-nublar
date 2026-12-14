@@ -1090,7 +1090,9 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   scene.add(sun);
   const sunOffset=daylight?daylight.direction.clone().multiplyScalar(495):new THREE.Vector3(-290,320,230);
   const lightAnchor=new THREE.Vector3();
-  const sunCameraExtent=235;
+  // Concentrate the live shadow map around the chase camera and its visible
+  // animals. The offline reel retains the wider, higher-resolution map.
+  const sunCameraExtent=interactive?165:235;
   const sunHorizontal=new THREE.Vector3().crossVectors(THREE.Object3D.DEFAULT_UP,sunOffset).normalize();
   const sunVertical=new THREE.Vector3().crossVectors(sunOffset,sunHorizontal).normalize();
   const shadowTexel=2*sunCameraExtent/sun.shadow.mapSize.x;
@@ -1099,7 +1101,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     Object.assign(sun.shadow.camera,{left:-sunCameraExtent,right:sunCameraExtent,
       bottom:-sunCameraExtent,top:sunCameraExtent,near:40,far:900});
     sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.normalBias=.125;
+    sun.shadow.normalBias=interactive?.078:.125;
     sun.shadow.bias=-.00013;
     sun.shadow.radius=2;
   }
