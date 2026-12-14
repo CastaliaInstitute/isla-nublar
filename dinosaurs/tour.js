@@ -271,8 +271,8 @@ function frame(now){
   const dt=Math.min(.10,elapsed/1000);
   lastFrame=now;
   wildlifeTime+=Math.min(.25,elapsed/1000);
-  if(elapsed<250)averageFrame+=.045*(elapsed-averageFrame);
-  if(!projectorActive()&&now-scaleCheck>3500){
+  if(elapsed>0)averageFrame+=.045*(Math.min(elapsed,150)-averageFrame);
+  if(now-scaleCheck>2500){
     scaleCheck=now;
     const next=averageFrame>34?Math.max(.58,renderScale-.12)
       :averageFrame<22?Math.min(1,renderScale+.06):renderScale;
@@ -280,7 +280,7 @@ function frame(now){
       renderScale=next;
       if(next<=.76)live.setEffects(false);
       else if(next>=.9)live.setEffects(true);
-      resizeView();
+      if(!projectorActive())resizeView();
     }
   }
   if(piloting){
@@ -431,6 +431,7 @@ try{
   const requested=Number(new URLSearchParams(location.search).get('start'));
   if(requested>0&&requested<reel.duration)tourTime=renderTime=wildlifeTime=requested;
   chapter.replaceChildren(...reel.chapters.map(item=>new Option(item.name,item.start)));
+  refreshResidents();
   live.draw(tourTime);
   updateNearby();
   bind();
@@ -438,7 +439,6 @@ try{
   byId('loading').hidden=true;
   byId('controls').hidden=false;
   byId('tray').hidden=false;
-  refreshResidents();
   lastFrame=performance.now();
   scaleCheck=lastFrame;
   requestAnimationFrame(frame);

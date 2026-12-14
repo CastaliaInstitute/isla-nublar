@@ -1218,10 +1218,8 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     console.warn('Optional tour scenery could not load:',error);
     return null;
   }):promise;
-  const daylightLoading=continuous?optional(photographicDaylight(interactive)):null;
-  const photographsLoading=continuous?optional(terrainPhotographs(interactive)):null;
   const [daylight,photographs]=continuous&&!interactive?
-    await Promise.all([daylightLoading,photographsLoading]):[null,null];
+    await Promise.all([photographicDaylight(false),terrainPhotographs(false)]):[null,null];
   const removeFallbackSky=daylight?null:skyEnvironment(scene);
   if(daylight)setPhotographicDaylight(scene,daylight);
   const skyFill=new THREE.HemisphereLight('#d6e5ff','#8a7957',continuous?.65:1.52);
@@ -1308,7 +1306,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
   if(continuous&&interactive){
     // Let the first frame paint before installing the high-detail scenery.
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      const installDaylight=daylightLoading.then(photo=>{
+      const installDaylight=photographicDaylight(true).then(photo=>{
         if(!photo)return;
         setPhotographicDaylight(scene,photo,airFog);
         removeFallbackSky();
@@ -1317,7 +1315,7 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
         sunHorizontal.crossVectors(THREE.Object3D.DEFAULT_UP,sunOffset).normalize();
         sunVertical.crossVectors(sunOffset,sunHorizontal).normalize();
       });
-      const installTerrain=photographsLoading.then(textures=>{
+      const installTerrain=terrainPhotographs(true).then(textures=>{
         if(!textures)return;
         terrain.setPhotographs(textures);
         waves.setSand(textures.lagoonSand.value);
