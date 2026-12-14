@@ -517,7 +517,7 @@ export function steerResident(avatar,time,target) {
   return heading+.14*Math.sin(time*.27+phase)+turn;
 }
 
-export function createFlight(scene,waterClock = {value:0}) {
+export function createFlight(scene,waterClock = {value:0},canopyShade) {
   const allResidents=planResidents();
   const residents=allResidents.filter(avatar=>!aerialTaxa.includes(avatar.model.taxon));
   const fliers=planFliers();
@@ -560,6 +560,7 @@ export function createFlight(scene,waterClock = {value:0}) {
       for(const material of [node.material].flat()){
         detailSkin(material,box,avatar.marine,airborne,visibility);
         if(avatar.marine)addLagoonLight(material,waterClock,islandFootprintScale,lagoon);
+        else canopyShade?.apply(material);
       }
     });
     if(airborne)addFlightFeathers(body,avatar.model.taxon,waterClock,avatar.phase,visibility);

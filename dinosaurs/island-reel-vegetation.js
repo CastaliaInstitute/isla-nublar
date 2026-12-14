@@ -1,10 +1,66 @@
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { reelGroundHeight } from './island-reel-walk.js';
 import * as THREE from '../vendor/three.module.js';
-import { ellipse, hash, lagoon, landscape, noise, riverDistance, smooth } from './island-geography.js';
+import { ellipse, hash, lagoon, landscape, noise, riverDistance, smooth, terrainSize } from './island-geography.js';
 
 const turn = Math.PI * 2;
 const colors = new THREE.Color();
+
+export function createCanopyShade(footprintScale) {
+  const resolution=320;
+  const data=new Uint8Array(resolution*resolution*2);
+  const texture=new THREE.DataTexture(data,resolution,resolution,THREE.RGFormat);
+  texture.magFilter=texture.minFilter=THREE.LinearFilter;
+  texture.unpackAlignment=1;
+  const atlas={value:texture};
+  const worldSize={value:terrainSize*footprintScale};
+  return {
+    add(x,z,radius,top){
+      const cells=resolution/terrainSize;
+      const cx=(x+terrainSize*.5)*cells-.5, cz=(z+terrainSize*.5)*cells-.5;
+      const reach=radius*cells;
+      const height=Math.min(255,Math.round(top*255/160));
+      for(let row=Math.max(0,Math.ceil(cz-reach));row<=Math.min(resolution-1,cz+reach);row++){
+        for(let col=Math.max(0,Math.ceil(cx-reach));col<=Math.min(resolution-1,cx+reach);col++){
+          const amount=1-smooth(Math.hypot(col-cx,row-cz)/reach,.20,1);
+          if(amount<=0)continue;
+          const slot=2*(row*resolution+col);
+          data[slot]=Math.round(data[slot]+(255-data[slot])*amount*.69);
+          data[slot+1]=Math.max(data[slot+1],height);
+        }
+      }
+    },
+    finish(){texture.needsUpdate=true;},
+    apply(material){
+      const prepare=material.onBeforeCompile.bind(material);
+      const cacheKey=material.customProgramCacheKey();
+      material.customProgramCacheKey=()=>cacheKey+':canopy-shade';
+      material.onBeforeCompile=shader=>{
+        prepare(shader);
+        shader.uniforms.canopyAtlas=atlas;
+        shader.uniforms.canopyWorldSize=worldSize;
+        shader.vertexShader='varying vec3 canopyPoint;\n'+shader.vertexShader.replace(
+          '#include <project_vertex>',`#include <project_vertex>
+          vec4 canopyVertex=vec4(transformed,1.);
+          #ifdef USE_INSTANCING
+            canopyVertex=instanceMatrix*canopyVertex;
+          #endif
+          canopyPoint=(modelMatrix*canopyVertex).xyz;
+        `);
+        shader.fragmentShader=`varying vec3 canopyPoint;
+          uniform sampler2D canopyAtlas;
+          uniform float canopyWorldSize;
+        `+shader.fragmentShader.replace('#include <aomap_fragment>',`#include <aomap_fragment>
+          vec2 crown=texture2D(canopyAtlas,canopyPoint.xz/canopyWorldSize+.5).rg;
+          float below=1.-smoothstep(-1.,3.,canopyPoint.y-crown.g*160.);
+          float canopyCover=crown.r*below;
+          reflectedLight.indirectDiffuse*=mix(vec3(1.),vec3(.64,.71,.57),canopyCover);
+          reflectedLight.indirectSpecular*=1.-canopyCover*.45;
+        `);
+      };
+    },
+  };
+}
 
 function geometryFromPoints(positions, colors) {
   const geometry = new THREE.BufferGeometry();
@@ -208,7 +264,7 @@ function animatedLeaves(material, clock, strength, isPalm=false, rain) {
   return material;
 }
 
-export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interactive = false, rain) {
+export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interactive = false, rain, canopyShade) {
   const clock = { value: 0 };
   const count=1500;
   const crownMaterial=transmitLeafLight(animatedLeaves(addSurfaceDetail(new THREE.MeshStandardMaterial({
@@ -235,6 +291,7 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
     if(index>=capacity) continue;
     const bulk=1.8+hash(i,41)**1.40*5.15;
     const tall=1.0+hash(i,17)*.58;
+    canopyShade?.add(x,z,bulk*1.45,y+bulk*1.65*tall);
     transform.position.set(x,y+bulk*.99*tall,z);
     transform.rotation.set((hash(i,72)-.5)*.24,hash(i,7)*turn,(hash(i,81)-.5)*.26);
     transform.scale.set(bulk,bulk*tall,bulk*(.82+hash(i,2)*.29));
@@ -310,6 +367,7 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
     if(y<13.6 || y>29 || stream<15 || (rightBank && stream>24) || gaps.some(gap=>ellipse(x,z,...gap)<.63)) continue;
     const variant=i%2;
     const height=5.2+hash(i,148)*6.4;
+    canopyShade?.add(x,z,height*.65,y+height*1.25);
     transform.position.set(x,y-.16,z);
     transform.rotation.set(0,hash(i,148)*turn,0);
     transform.scale.set(height*.81,height,height*.81);
@@ -325,6 +383,7 @@ export function buildReelForest(scene, addSurfaceDetail, extraGaps = [], interac
     crown.count=palmIndices[index];crown.castShadow=true;crown.receiveShadow=true;
   });
   scene.add(palmTrees,...palmCrowns);
+  canopyShade?.finish();
   return time=>{clock.value=time;};
 }
 

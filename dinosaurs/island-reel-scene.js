@@ -6,7 +6,7 @@ import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { buildFrontGate, buildParkStructures, frontGateSite } from './island-reel-park.js';
 import { deployLandingGear, landingDuration, makeGateLanding } from './island-reel-landing.js';
 import { makeMarshShower } from './island-reel-weather.js';
-import { buildReelForest, buildReelUndergrowth, transmitLeafLight } from './island-reel-vegetation.js';
+import { buildReelForest, buildReelUndergrowth, createCanopyShade, transmitLeafLight } from './island-reel-vegetation.js';
 import { makeExposure } from './island-reel-exposure.js';
 import { prepareTerrainWalk, reelGroundHeight } from './island-reel-walk.js';
 import { fitSaucerReelDetail } from '../models/saucer-reel-detail.js';
@@ -231,7 +231,7 @@ function photographTerrain(material,textures,footprintScale,rainStrength) {
   };
 }
 
-function makeTerrain(scene,photographs,waterClock,footprintScale,rainStrength) {
+function makeTerrain(scene,photographs,waterClock,footprintScale,rainStrength,canopyShade) {
   const geometry = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegments, terrainSegments);
   geometry.rotateX(-Math.PI / 2);
   const points = geometry.attributes.position;
@@ -277,6 +277,7 @@ function makeTerrain(scene,photographs,waterClock,footprintScale,rainStrength) {
   terrain.name='Island terrain';
   if(photographs)photographTerrain(terrain.material,photographs,footprintScale,rainStrength);
   if(waterClock)addLagoonLight(terrain.material,waterClock,footprintScale,lagoon);
+  canopyShade?.apply(terrain.material);
   terrain.receiveShadow = true;
   scene.add(terrain);
   const texture = new THREE.DataTexture(depth, terrainSegments + 1, terrainSegments + 1, THREE.RedFormat);
@@ -402,7 +403,7 @@ function groundCover(scene) {
   scene.add(plants);
 }
 
-function meadowGrass(scene, clearings, clock) {
+function meadowGrass(scene, clearings, clock, canopyShade) {
   const positions=[], colors=[];
   for(let blade=0;blade<7;blade++){
     const angle=blade*2.399963;
@@ -468,6 +469,7 @@ function meadowGrass(scene, clearings, clock) {
     grass.setColorAt(count++,color);
   }
   grass.count=count;
+  canopyShade.apply(material);
   grass.receiveShadow=true;
   scene.add(grass);
 }
@@ -1183,21 +1185,22 @@ export async function createReel(width, height, { samples = 1, shutterSeconds = 
     sun.shadow.radius=2;
   }
   const lagoonClock={value:0};
-  const flight = continuous ? createFlight(scene,lagoonClock) : null;
+  const canopyShade=continuous?createCanopyShade(footprintScale):null;
+  const flight = continuous ? createFlight(scene,lagoonClock,canopyShade) : null;
   const shower=flight?makeMarshShower(scene):null;
   const island = new THREE.Group();
   island.scale.set(footprintScale,1,footprintScale);
   scene.add(island);
-  const terrainDepth=makeTerrain(island,photographs,continuous?lagoonClock:null,footprintScale,shower?.strength);
+  const terrainDepth=makeTerrain(island,photographs,continuous?lagoonClock:null,footprintScale,shower?.strength,canopyShade);
   if(flight&&photographs)volcanoDebris(island,flight,footprintScale,photographs);
   const waves = water(island, terrainDepth,footprintScale,continuous,daylight,shower?.strength,photographs?.lagoonSand);
   const gate=flight?buildFrontGate(scene,footprintScale,surface):null;
   const forestGaps=flight?[...flight.gaps,[frontGateSite.x+8,frontGateSite.z,38,17]]:[];
-  const animateForest = buildReelForest(island,surface,forestGaps,interactive,shower?.strength);
+  const animateForest = buildReelForest(island,surface,forestGaps,interactive,shower?.strength,canopyShade);
   buildParkStructures(island,surface);
   groundCover(island);
   if(continuous){
-    meadowGrass(island,flight.gaps,lagoonClock);
+    meadowGrass(island,flight.gaps,lagoonClock,canopyShade);
     lagoonHabitat(island,lagoonClock,footprintScale);
     const undergrowth=optional(buildReelUndergrowth(island,lagoonClock,shower.strength));
     if(!interactive)await undergrowth;
